@@ -35,21 +35,6 @@ export class CatalogPage {
       .catch(() => {});
   }
 
-  protected onSave(id: string): void {
-    this.savingIds.update((ids) => new Set(ids).add(id));
-    this.store
-      .saveToAccount(id)
-      .then((saved) => this.announcement.set(`Saved ${saved.title} to your account.`))
-      .catch(() => {})
-      .finally(() => {
-        this.savingIds.update((ids) => {
-          const updated = new Set(ids);
-          updated.delete(id);
-          return updated;
-        });
-      });
-  }
-
   protected reloadAccountCatalog(): void {
     this.store.reloadAccountCatalog();
   }

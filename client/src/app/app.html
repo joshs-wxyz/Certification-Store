@@ -11,16 +11,23 @@
     </a>
 
     <nav class="app-header__actions" aria-label="Account and display">
-      @if (auth.currentUser(); as user) {
-        <span class="app-header__user">Hi, {{ user.name }}</span>
-        <button type="button" class="btn btn--ghost btn--sm" (click)="signOut()">Sign out</button>
-      } @else {
-        <button type="button" class="btn btn--ghost btn--sm" (click)="openAuth('login')">Sign in</button>
-        <button type="button" class="btn btn--primary btn--sm" (click)="openAuth('register')">Create account</button>
-      }
       <button type="button" class="btn btn--ghost btn--sm" (click)="theme.cycle()" [attr.aria-label]="'Theme: ' + themeLabel() + '. Click to change.'">
         Theme: {{ themeLabel() }}
       </button>
+      @if (auth.currentUser(); as user) {
+        <details>
+          <summary class="btn btn--primary btn--sm" style="border-radius: 50%">
+            {{ user.name.charAt(0).toUpperCase() }}
+          </summary>
+          <div>
+            <button type="button" disabled>Profile</button>
+            <button type="button" disabled>My Saved Certifications</button>
+            <button type="button" (click)="signOut()">Sign out</button>
+          </div>
+        </details>
+      } @else {
+        <button type="button" class="btn btn--primary btn--sm" (click)="openAuth('login')">Sign in</button>
+      }
     </nav>
   </div>
 </header>

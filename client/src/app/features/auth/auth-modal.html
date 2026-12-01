@@ -56,7 +56,7 @@
       {{ busy() ? 'Please wait…' : mode() === 'register' ? 'Create account' : 'Sign in' }}
     </button>
     <p class="auth-dialog__switch">
-      {{ mode() === 'register' ? 'Already have an account?' : 'New to Certification Store?' }}
+      {{ mode() === 'register' ? 'Already have an account?' : "Don't have an account?" }}
       <button class="btn btn--ghost btn--sm" type="button" (click)="setMode(mode() === 'register' ? 'login' : 'register')">
         {{ mode() === 'register' ? 'Sign in' : 'Create account' }}
       </button>

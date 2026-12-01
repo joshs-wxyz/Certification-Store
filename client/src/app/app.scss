@@ -41,6 +41,47 @@
     gap: var(--cs-space-2);
   }
 
+  &__actions details {
+    position: relative;
+  }
+
+  &__actions details > div {
+    position: absolute;
+    top: calc(100% + var(--cs-space-2));
+    right: 0;
+    display: grid;
+    min-width: 12rem;
+    padding: var(--cs-space-2);
+    background: var(--cs-color-surface);
+    border: 1px solid var(--cs-color-border);
+    border-radius: var(--cs-radius-md);
+    box-shadow: var(--cs-shadow-3);
+  }
+
+  &__actions details > div button {
+    padding: var(--cs-space-2);
+    border: 0;
+    border-radius: var(--cs-radius-sm);
+    background: transparent;
+    color: var(--cs-color-text);
+    font: inherit;
+    text-align: left;
+  }
+
+  &__actions details > div button:hover:not(:disabled) {
+    background: var(--cs-color-primary-subtle);
+    cursor: pointer;
+  }
+
+  &__actions details > div button:disabled {
+    color: var(--cs-color-text-muted);
+  }
+
+  &__actions details > div button {
+    padding: var(--cs-space-2);
+    text-align: left;
+  }
+
   &__user {
     color: var(--cs-color-text-muted);
     font-size: var(--cs-text-sm);
