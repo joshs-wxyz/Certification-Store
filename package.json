@@ -11,6 +11,7 @@
     "hooks:install": "git config core.hooksPath .githooks"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
     "concurrently": "^9.2.1"
   },
   "dependencies": {
