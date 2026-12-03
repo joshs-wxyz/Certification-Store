@@ -1,0 +1,21 @@
+<h2>Created Certificates</h2>
+
+@for (cert of certifications(); track cert.id) {
+  <div class="panel">
+    <a [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
+
+    @if (confirmingId() === cert.id) {
+      <p>Delete this certification permanently?</p>
+      <button class="btn btn--danger btn--sm" type="button" disabled>Delete</button>
+      <button class="btn btn--sm" type="button" (click)="confirmingId.set(null)">Cancel</button>
+    } @else {
+      <button class="btn btn--ghost btn--sm" type="button" (click)="confirmingId.set(cert.id)">
+        Delete
+      </button>
+    }
+  </div>
+} @empty {
+  <div class="panel">
+    <p class="muted">Created certificates will appear here.</p>
+  </div>
+}

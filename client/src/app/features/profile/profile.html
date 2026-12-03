@@ -1,0 +1,34 @@
+@if (auth.currentUser(); as user) {
+  <a class="btn btn--ghost" routerLink="/">← Back to home</a>
+  
+  <section class="panel">
+    <h1>Profile</h1>
+    <p>Name: {{ user.name }}</p>
+    <p>Email: {{ user.email }}</p>
+  </section>
+
+  <div class="profile-tabs">
+    <button
+      class="btn"
+      type="button"
+      [attr.aria-pressed]="activeTab() === 'saved'"
+      (click)="activeTab.set('saved')"
+    >
+      Saved Certificates
+    </button>
+    <button
+      class="btn"
+      type="button"
+      [attr.aria-pressed]="activeTab() === 'created'"
+      (click)="activeTab.set('created')"
+    >
+      Created Certificates
+    </button>
+  </div>
+
+  @if (activeTab() === 'saved') {
+    <app-saved-certificates />
+  } @else {
+    <app-created-certificates />
+  }
+}

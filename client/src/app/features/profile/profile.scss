@@ -1,0 +1,20 @@
+.profile-tabs {
+  display: flex;
+  justify-content: center;
+  gap: var(--cs-space-2);
+  margin-block: var(--cs-space-6);
+}
+
+a {
+  margin-bottom: var(--cs-space-3);
+}
+
+.profile-tabs button {
+  flex: 1;
+}
+
+.profile-tabs button[aria-pressed='true'] {
+  background: var(--cs-color-primary);
+  border-color: var(--cs-color-primary);
+  color: var(--cs-color-text-on-primary);
+}

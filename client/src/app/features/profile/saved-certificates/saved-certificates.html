@@ -1,0 +1,15 @@
+<h2>Saved Certificates</h2>
+
+@for (cert of certifications(); track cert.id) {
+  <article class="panel saved-card">
+    <span class="chip">{{ cert.level }}</span>
+    <h3>
+      <a [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
+    </h3>
+    <p class="muted">{{ cert.shortDescription }}</p>
+  </article>
+} @empty {
+  <div class="panel">
+    <p class="muted">Saved certificates will appear here.</p>
+  </div>
+}

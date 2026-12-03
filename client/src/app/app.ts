@@ -1,5 +1,5 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, ElementRef, HostListener, inject, signal, viewChild } from '@angular/core';
+import { Router, RouterLink, RouterOutlet } from '@angular/router';
 import { AuthModal } from './features/auth/auth-modal';
 import { AuthApi } from './core/services/auth.api';
 import { ThemeService } from './core/services/theme.service';
@@ -20,6 +20,9 @@ export class App {
     const pref = this.theme.preference();
     return pref === 'system' ? 'System' : pref === 'light' ? 'Light' : 'Dark';
   });
+  private readonly profileMenu = viewChild<ElementRef<HTMLDetailsElement>>('profileMenu');
+  private readonly router = inject(Router);
+
 
   constructor() {
     this.auth.restoreSession().subscribe({
@@ -34,7 +37,20 @@ export class App {
 
   protected signOut(): void {
     this.auth.logout().subscribe({
+      next: () => {
+        this.router.navigateByUrl('/').catch(() => {
+          this.authError.set('Signed out, but could not return home.');
+        });
+      },
       error: (error: Error) => this.authError.set(error.message),
     });
+  }
+
+  @HostListener('document:click', ['$event'])
+  protected closeMenuOnOutsideClick(event: MouseEvent): void {
+    const menu = this.profileMenu()?.nativeElement;
+    if (menu && event.target instanceof Node && !menu.contains(event.target)) {
+      menu.open = false;
+    }
   }
 }

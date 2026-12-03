@@ -15,13 +15,17 @@
         Theme: {{ themeLabel() }}
       </button>
       @if (auth.currentUser(); as user) {
-        <details>
+        <details #profileMenu>
           <summary class="btn btn--primary btn--sm" style="border-radius: 50%">
             {{ user.name.charAt(0).toUpperCase() }}
           </summary>
           <div>
-            <button type="button">Profile</button>
-            <button type="button" (click)="signOut()">Sign out</button>
+            <button type="button" routerLink="/profile" (click)="profileMenu.open = false">
+              Profile
+            </button>
+            <button type="button" (click)="profileMenu.open = false; signOut()">
+              Sign out
+            </button>
           </div>
         </details>
       } @else {
