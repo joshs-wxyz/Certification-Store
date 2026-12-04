@@ -1,14 +1,14 @@
-import Database from 'better-sqlite3';
+import { DatabaseSync } from 'node:sqlite';
 import type { AuthStore, AuthUser } from './auth.service.js';
 import type { CertificationStore } from './certification.service.js';
 import type { Certification } from './schema.js';
 
 export class SqliteStore implements AuthStore, CertificationStore {
-  private readonly database: Database.Database;
+  private readonly database: DatabaseSync;
 
   constructor(path: string) {
-    this.database = new Database(path);
-    this.database.pragma('journal_mode = WAL');
+    this.database = new DatabaseSync(path);
+    this.database.exec('PRAGMA journal_mode = WAL');
     this.database.exec(`
       CREATE TABLE IF NOT EXISTS users (
         id INTEGER PRIMARY KEY,
@@ -38,7 +38,7 @@ export class SqliteStore implements AuthStore, CertificationStore {
       );
       CREATE INDEX IF NOT EXISTS certifications_by_user ON certifications(user_id, created_at DESC);
     `);
-    this.database.pragma('foreign_keys = ON');
+    this.database.exec('PRAGMA foreign_keys = ON');
   }
 
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser {

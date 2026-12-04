@@ -116,5 +116,6 @@ function publicUser(user: AuthUser): AuthUser {
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'SQLITE_CONSTRAINT_UNIQUE';
+  return typeof error === 'object' && error !== null
+    && 'errcode' in error && error.errcode === 2067;
 }
