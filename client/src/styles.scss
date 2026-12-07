@@ -178,6 +178,12 @@ a {
   }
 
   &.ng-invalid.ng-touched { border-color: var(--cs-color-error); }
+
+  &:disabled {
+    background: var(--cs-color-surface-sunken);
+    color: var(--cs-color-text-muted);
+    cursor: not-allowed;
+  }
 }
 
 textarea.input {
@@ -205,6 +211,11 @@ textarea.input {
   &--neutral {
     background: var(--cs-color-surface-sunken);
     color: var(--cs-color-text-muted);
+  }
+
+  &--warning {
+    background: var(--cs-color-warning-subtle);
+    color: var(--cs-color-warning-text);
   }
 }
 

@@ -13,14 +13,23 @@
   &__meta {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: var(--cs-space-2);
     margin-bottom: var(--cs-space-3);
   }
+
+  /* Push the delete action to the far end of the chip row. */
+  &__delete { margin-left: auto; }
 
   &__lead {
     max-width: 48rem;
     font-size: var(--cs-text-lg);
     margin: 0;
+  }
+
+  &__unverified {
+    max-width: 48rem;
+    margin: var(--cs-space-3) 0 0;
   }
 }
 

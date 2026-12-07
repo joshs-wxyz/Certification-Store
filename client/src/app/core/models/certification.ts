@@ -13,6 +13,8 @@ export interface Certification {
   /** Who the certification is intended for (roles / profiles). */
   intendedFor: string[];
   createdAt: string;
+  /** Added manually because the AI validity check failed or was inconclusive. Absent when AI-verified. */
+  unverified?: boolean;
 }
 
 export type NewCertification = Omit<Certification, 'id' | 'createdAt'>;

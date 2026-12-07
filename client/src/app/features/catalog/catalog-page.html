@@ -37,10 +37,7 @@
   <ul class="grid" role="list">
     @for (cert of store.certifications(); track cert.id) {
       <li>
-        <app-certification-card
-          [certification]="cert"
-          (deleted)="onDelete($event)"
-        />
+        <app-certification-card [certification]="cert" />
       </li>
     }
   </ul>
