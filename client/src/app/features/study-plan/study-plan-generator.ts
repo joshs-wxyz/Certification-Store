@@ -4,12 +4,14 @@ import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from '@angula
 import { Subscription } from 'rxjs';
 import { Certification } from '../../core/models/certification';
 import { ExperienceLevel, StudyPlanResponse } from '../../core/models/study-plan';
+import { AiServiceError } from '../../core/models/ai-error';
 import { StudyPlanApi } from '../../core/services/study-plan.api';
+import { AiErrorAlert } from '../../shared/ai-error-alert';
 import { StudyPlanView } from './study-plan-view';
 
 @Component({
   selector: 'app-study-plan-generator',
-  imports: [ReactiveFormsModule, StudyPlanView],
+  imports: [ReactiveFormsModule, StudyPlanView, AiErrorAlert],
   templateUrl: './study-plan-generator.html',
   styleUrl: './study-plan-generator.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -23,7 +25,7 @@ export class StudyPlanGenerator {
   private inFlight?: Subscription;
 
   protected readonly loading = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly error = signal<AiServiceError | null>(null);
   protected readonly result = signal<StudyPlanResponse | null>(null);
 
   protected readonly form = this.fb.group({
@@ -57,8 +59,8 @@ export class StudyPlanGenerator {
           this.result.set(res);
           this.loading.set(false);
         },
-        error: (err: Error) => {
-          this.error.set(err.message);
+        error: (err: unknown) => {
+          this.error.set(AiServiceError.from(err, 'The study plan could not be generated. Try again.'));
           this.loading.set(false);
         },
       });

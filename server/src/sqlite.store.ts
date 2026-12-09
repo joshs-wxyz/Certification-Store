@@ -34,11 +34,21 @@ export class SqliteStore implements AuthStore, CertificationStore {
         description TEXT NOT NULL,
         intended_for TEXT NOT NULL,
         created_at TEXT NOT NULL,
+        unverified INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (user_id, id)
       );
       CREATE INDEX IF NOT EXISTS certifications_by_user ON certifications(user_id, created_at DESC);
     `);
+    this.migrate();
     this.database.exec('PRAGMA foreign_keys = ON');
+  }
+
+  /** Adds columns introduced after a database file was first created. */
+  private migrate(): void {
+    const columns = this.database.prepare('PRAGMA table_info(certifications)').all() as Array<{ name: string }>;
+    if (!columns.some((column) => column.name === 'unverified')) {
+      this.database.exec('ALTER TABLE certifications ADD COLUMN unverified INTEGER NOT NULL DEFAULT 0');
+    }
   }
 
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser {
@@ -84,14 +94,18 @@ export class SqliteStore implements AuthStore, CertificationStore {
     const rows = this.database
       .prepare(
         `SELECT id, title, vendor, level, short_description AS shortDescription,
-                description, intended_for AS intendedFor, created_at AS createdAt
+                description, intended_for AS intendedFor, created_at AS createdAt, unverified
          FROM certifications WHERE user_id = ? ORDER BY created_at DESC, id`,
       )
-      .all(userId) as Array<Omit<Certification, 'intendedFor'> & { intendedFor: string }>;
+      .all(userId) as Array<
+      Omit<Certification, 'intendedFor' | 'unverified'> & { intendedFor: string; unverified: number }
+    >;
 
-    return rows.map((row) => ({
+    return rows.map(({ unverified, ...row }) => ({
       ...row,
       intendedFor: parseIntendedFor(row.intendedFor),
+      // Only manual entries carry the flag, so AI-checked entries keep their original shape.
+      ...(unverified ? { unverified: true } : {}),
     }));
   }
 
@@ -99,8 +113,8 @@ export class SqliteStore implements AuthStore, CertificationStore {
     this.database
       .prepare(
         `INSERT INTO certifications
-         (user_id, id, title, vendor, level, short_description, description, intended_for, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (user_id, id, title, vendor, level, short_description, description, intended_for, created_at, unverified)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -112,6 +126,7 @@ export class SqliteStore implements AuthStore, CertificationStore {
         certification.description,
         JSON.stringify(certification.intendedFor),
         certification.createdAt,
+        certification.unverified ? 1 : 0,
       );
   }
 

@@ -4,7 +4,14 @@ import { AuthService } from '../auth.service.js';
 import { SqliteStore } from '../sqlite.store.js';
 import { createApp, type AppConfig, type AppOptions } from '../app.js';
 import type { StudyPlanProvider } from '../providers/study-plan-provider.js';
-import type { ProviderName, StudyPlan, StudyPlanRequest } from '../schema.js';
+import type {
+  CertificationValidation,
+  CertificationValidationRequest,
+  ProviderName,
+  ProviderValidation,
+  StudyPlan,
+  StudyPlanRequest,
+} from '../schema.js';
 import { StudyPlanService } from '../study-plan.service.js';
 
 /** Test helpers. Tests must never call real AI APIs: use these stubs instead of the real providers. */
@@ -34,20 +41,45 @@ export const samplePlan = (): StudyPlan => ({
   examTips: ['Read each question twice.'],
 });
 
+export const validValidationRequest = (): CertificationValidationRequest => ({
+  title: 'Azure Fundamentals',
+  vendor: 'Microsoft',
+});
+
+export const sampleValidation = (overrides: Partial<CertificationValidation> = {}): CertificationValidation => ({
+  verdict: 'valid',
+  reason: 'A real, currently offered Microsoft certification.',
+  canonicalTitle: 'Microsoft Certified: Azure Fundamentals',
+  canonicalVendor: 'Microsoft',
+  level: 'Foundational',
+  shortDescription: 'Foundational knowledge of cloud concepts and core Azure services.',
+  description: 'Covers cloud concepts, core Azure services, and Azure management and governance.',
+  intendedFor: ['Developers new to cloud', 'Business stakeholders'],
+  suggestions: [],
+  ...overrides,
+});
+
 export function stubProvider(
   name: ProviderName,
-  behavior: { plan?: StudyPlan; error?: unknown },
+  behavior: { plan?: StudyPlan; error?: unknown; validation?: ProviderValidation; validationError?: unknown },
   model: string | null = `${name}-test-model`,
-): StudyPlanProvider & { calls: StudyPlanRequest[] } {
+): StudyPlanProvider & { calls: StudyPlanRequest[]; validationCalls: CertificationValidationRequest[] } {
   const calls: StudyPlanRequest[] = [];
+  const validationCalls: CertificationValidationRequest[] = [];
   return {
     name,
     model,
     calls,
+    validationCalls,
     async generate(request) {
       calls.push(request);
       if (behavior.error !== undefined) throw behavior.error;
       return behavior.plan ?? samplePlan();
+    },
+    async validateCertification(request) {
+      validationCalls.push(request);
+      if (behavior.validationError !== undefined) throw behavior.validationError;
+      return behavior.validation ?? sampleValidation();
     },
   };
 }
@@ -55,7 +87,7 @@ export function stubProvider(
 export const testConfig = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   isDev: false,
   copilot: { githubToken: undefined, model: undefined },
-  gemini: { apiKey: undefined, model: 'gemini-test-model', usesVertexAi: false },
+  gemini: { apiKey: undefined, model: 'gemini-test-model', usesVertexAi: false, searchGrounding: true },
   ...overrides,
 });
 
@@ -64,12 +96,16 @@ export async function startApp(options: {
   providers: StudyPlanProvider[];
   /** Replaces the real StudyPlanService (built from `providers`) when set. */
   studyPlans?: AppOptions['studyPlans'];
+  /** Replaces the real certification check (built from `providers`) when set. */
+  certificationChecks?: AppOptions['certificationChecks'];
   config?: AppConfig;
   env?: NodeJS.ProcessEnv;
 }) {
   const database = new SqliteStore(':memory:');
+  const service = new StudyPlanService(options.providers);
   const app = createApp({
-    studyPlans: options.studyPlans ?? new StudyPlanService(options.providers),
+    studyPlans: options.studyPlans ?? service,
+    certificationChecks: options.certificationChecks ?? service,
     auth: new AuthService(database),
     certifications: database,
     config: options.config ?? testConfig(),
