@@ -107,7 +107,8 @@ export async function startApp(options: {
     studyPlans: options.studyPlans ?? service,
     certificationChecks: options.certificationChecks ?? service,
     auth: new AuthService(database),
-    certifications: database,
+    catalog: database,
+    trackers: database,
     config: options.config ?? testConfig(),
     env: options.env ?? {},
   });

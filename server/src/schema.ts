@@ -5,7 +5,7 @@ export const CERTIFICATION_LEVELS = ['Foundational', 'Associate', 'Professional'
 export const CertificationSchema = z.object({
   id: z.string().min(1).max(100),
   title: z.string().trim().min(1).max(200),
-  vendor: z.string().max(100),
+  vendor: z.string().trim().max(100),
   level: z.enum(CERTIFICATION_LEVELS),
   shortDescription: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(4000),
@@ -13,8 +13,33 @@ export const CertificationSchema = z.object({
   createdAt: z.iso.datetime(),
   /** True when the user added it manually because the AI validity check failed or was inconclusive. */
   unverified: z.boolean().optional(),
+  /** Response only, from `GET /api/catalog/:id`: how many users track this entry. */
+  trackerCount: z.number().int().nonnegative().optional(),
 });
 export type Certification = z.infer<typeof CertificationSchema>;
+
+/** Body of `POST /api/catalog`. The server generates `id` and `createdAt`; unknown keys are stripped. */
+export const NewCertificationSchema = CertificationSchema.omit({ id: true, createdAt: true, trackerCount: true });
+export type NewCertification = z.infer<typeof NewCertificationSchema>;
+
+export const TRACKER_STATUSES = ['in_progress', 'passed', 'failed'] as const;
+export const TrackerStatusSchema = z.enum(TRACKER_STATUSES);
+export type TrackerStatus = z.infer<typeof TrackerStatusSchema>;
+
+/** A user's personal link to a catalog entry. Mirrored by `client/.../models/tracker.ts`. */
+export const TrackerSchema = z.object({
+  certificationId: z.string().min(1).max(100),
+  status: TrackerStatusSchema,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+});
+export type Tracker = z.infer<typeof TrackerSchema>;
+
+/** Body of `PUT /api/trackers/:certificationId`. */
+export const SetTrackerSchema = z.object({ status: TrackerStatusSchema });
+
+/** Route param for catalog and tracker ids. */
+export const CertificationIdSchema = z.string().min(1).max(100);
 
 /** Payload the Angular client sends with each study-plan request. */
 export const StudyPlanRequestSchema = z.object({

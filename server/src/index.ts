@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { AuthService } from './auth.service.js';
 import { SqliteStore } from './sqlite.store.js';
+import { seedCatalog } from './seed.js';
 import { createApp } from './app.js';
 import { config } from './config.js';
 import { CopilotStudyPlanProvider } from './providers/copilot.provider.js';
@@ -29,8 +30,13 @@ const studyPlans = new StudyPlanService([
 const dataDirectory = fileURLToPath(new URL('../data/', import.meta.url));
 mkdirSync(dataDirectory, { recursive: true });
 const database = new SqliteStore(join(dataDirectory, 'users.sqlite'));
+// Fresh local starts get a few well-known certifications to browse. Never in production.
+if (config.isDev) {
+  const seeded = seedCatalog(database);
+  if (seeded > 0) console.log(`[server] Seeded the empty catalog with ${seeded} certifications`);
+}
 const auth = new AuthService(database);
-const app = createApp({ studyPlans, certificationChecks: studyPlans, auth, certifications: database, config });
+const app = createApp({ studyPlans, certificationChecks: studyPlans, auth, catalog: database, trackers: database, config });
 
 const server = app.listen(config.port, () => {
   console.log(`[server] Certification-Store API listening on http://localhost:${config.port}`);

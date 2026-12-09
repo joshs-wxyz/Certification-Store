@@ -1,16 +1,29 @@
 import { STATUS_CODES } from 'node:http';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
-import { z } from 'zod';
 import type { config as appConfig } from './config.js';
-import { AuthService, EmailAlreadyRegisteredError, InvalidCredentialsError, LoginSchema, RegisterSchema } from './auth.service.js';
 import {
-  CertificationSchema,
+  AuthService,
+  EmailAlreadyRegisteredError,
+  InvalidCredentialsError,
+  LoginSchema,
+  RegisterSchema,
+  type AuthUser,
+} from './auth.service.js';
+import {
+  CertificationIdSchema,
   CertificationValidationRequestSchema,
+  NewCertificationSchema,
+  SetTrackerSchema,
   StudyPlanRequestSchema,
   type ProviderName,
 } from './schema.js';
 import { AllProvidersFailedError, type StudyPlanService } from './study-plan.service.js';
-import type { CertificationStore } from './certification.service.js';
+import {
+  createCatalogEntry,
+  DuplicateCertificationError,
+  type CatalogStore,
+  type TrackerStore,
+} from './certification.service.js';
 
 /** The config fields the app needs. Type-only import, so tests never load `.env`. */
 export type AppConfig = Pick<typeof appConfig, 'isDev' | 'copilot' | 'gemini'>;
@@ -20,7 +33,10 @@ export interface AppOptions {
   /** AI validity check that gates adding a certification. Usually the same StudyPlanService instance. */
   certificationChecks: Pick<StudyPlanService, 'validateCertification'>;
   auth: AuthService;
-  certifications: CertificationStore;
+  /** Shared catalog. Usually the same SqliteStore instance as `trackers`. */
+  catalog: CatalogStore;
+  /** Per-user trackers (status per catalog entry). */
+  trackers: TrackerStore;
   config: AppConfig;
   /** Environment used for credential checks in the health diagnostics. Defaults to `process.env`. */
   env?: NodeJS.ProcessEnv;
@@ -61,7 +77,8 @@ export function createApp({
   studyPlans,
   certificationChecks,
   auth,
-  certifications,
+  catalog,
+  trackers,
   config,
   env = process.env,
 }: AppOptions): Express {
@@ -133,30 +150,115 @@ export function createApp({
     res.status(204).end();
   });
 
-  app.get('/api/certifications', (req, res) => {
+  /** Resolves the signed-in user from the session cookie, or answers 401 and returns undefined. */
+  const requireUser = (req: Request, res: Response, message: string): AuthUser | undefined => {
     const user = auth.currentUser(readSessionToken(req.headers.cookie));
-    if (!user) {
-      res.status(401).json({ error: 'Sign in to load your account catalog.' });
-      return;
-    }
-    res.json({ certifications: certifications.listForUser(user.id) });
+    if (!user) res.status(401).json({ error: message });
+    return user ?? undefined;
+  };
+
+  // ---------- Shared catalog: anyone can browse, signed-in users add and delete ----------
+
+  app.get('/api/catalog', (_req, res) => {
+    res.json({ certifications: catalog.listCatalog() });
   });
 
-  app.post('/api/certifications', (req, res) => {
-    const user = auth.currentUser(readSessionToken(req.headers.cookie));
-    if (!user) {
-      res.status(401).json({ error: 'Sign in to save certifications to your account.' });
+  /** One entry with `trackerCount`, so the delete dialog can say how many people lose their progress. */
+  app.get('/api/catalog/:id', (req, res) => {
+    const id = CertificationIdSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'Invalid certification id.' });
       return;
     }
+    const certification = catalog.findCatalogEntry(id.data);
+    if (!certification) {
+      res.status(404).json({ error: 'Certification not found.' });
+      return;
+    }
+    res.json({ certification });
+  });
 
-    const parsed = CertificationSchema.safeParse(req.body);
+  app.post('/api/catalog', (req, res) => {
+    const user = requireUser(req, res, 'Sign in to add certifications to the catalog.');
+    if (!user) return;
+
+    const parsed = NewCertificationSchema.safeParse(req.body);
     if (!parsed.success) {
       res.status(400).json({ error: 'Invalid certification.', issues: parsed.error.issues });
       return;
     }
 
-    certifications.addForUser(user.id, parsed.data);
-    res.status(201).json({ certification: parsed.data });
+    const certification = createCatalogEntry(parsed.data);
+    try {
+      catalog.addToCatalog(user.id, certification);
+    } catch (error) {
+      if (error instanceof DuplicateCertificationError) {
+        res.status(409).json({ error: error.message });
+        return;
+      }
+      throw error;
+    }
+    res.status(201).json({ certification });
+  });
+
+  app.delete('/api/catalog/:id', (req, res) => {
+    const user = requireUser(req, res, 'Sign in to remove certifications from the catalog.');
+    if (!user) return;
+
+    const id = CertificationIdSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: 'Invalid certification id.' });
+      return;
+    }
+
+    // Any signed-in user may delete any entry; everyone's trackers for it are removed with it.
+    if (catalog.deleteFromCatalog(id.data) === 'not_found') {
+      res.status(404).json({ error: 'Certification not found.' });
+      return;
+    }
+    res.status(204).end();
+  });
+
+  // ---------- Personal trackers: signed-in users only, scoped to their account ----------
+
+  app.get('/api/trackers', (req, res) => {
+    const user = requireUser(req, res, 'Sign in to see your tracked certifications.');
+    if (!user) return;
+    res.json({ trackers: trackers.listTrackers(user.id) });
+  });
+
+  app.put('/api/trackers/:certificationId', (req, res) => {
+    const user = requireUser(req, res, 'Sign in to track certifications.');
+    if (!user) return;
+
+    const id = CertificationIdSchema.safeParse(req.params.certificationId);
+    const body = SetTrackerSchema.safeParse(req.body);
+    if (!id.success || !body.success) {
+      res.status(400).json({ error: 'Invalid tracker update.', issues: body.success ? [] : body.error.issues });
+      return;
+    }
+    if (!catalog.hasCatalogEntry(id.data)) {
+      res.status(404).json({ error: 'Certification not found.' });
+      return;
+    }
+
+    res.json({ tracker: trackers.setTracker(user.id, id.data, body.data.status) });
+  });
+
+  app.delete('/api/trackers/:certificationId', (req, res) => {
+    const user = requireUser(req, res, 'Sign in to stop tracking certifications.');
+    if (!user) return;
+
+    const id = CertificationIdSchema.safeParse(req.params.certificationId);
+    if (!id.success) {
+      res.status(400).json({ error: 'Invalid certification id.' });
+      return;
+    }
+    if (!trackers.removeTracker(user.id, id.data)) {
+      res.status(404).json({ error: 'You aren’t tracking this certification.' });
+      return;
+    }
+    res.status(204).end();
   });
 
   /** Certification validity check. `preferredProvider` goes first; the others are the fallback. */
@@ -187,25 +289,8 @@ export function createApp({
 
   // Configured order: Copilot first, Gemini fallback.
   app.post('/api/certifications/validate', validateCertification());
-  // Gemini SDK first, Copilot fallback. Used by the add-certification form.
+  // Gemini SDK first, Copilot fallback. Not used by the client right now.
   app.post('/api/certifications/validate/gemini', validateCertification('gemini'));
-
-  app.delete('/api/certifications/:id', (req, res) => {
-    const user = auth.currentUser(readSessionToken(req.headers.cookie));
-    if (!user) {
-      res.status(401).json({ error: 'Sign in to remove certifications from your account.' });
-      return;
-    }
-
-    const id = z.string().min(1).max(100).safeParse(req.params.id);
-    if (!id.success) {
-      res.status(400).json({ error: 'Invalid certification id.' });
-      return;
-    }
-
-    certifications.removeForUser(user.id, id.data);
-    res.status(204).end();
-  });
 
   app.post('/api/study-plan', async (req, res) => {
     const parsed = StudyPlanRequestSchema.safeParse(req.body);

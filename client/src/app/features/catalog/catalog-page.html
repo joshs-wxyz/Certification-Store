@@ -3,47 +3,91 @@
     <p class="hero__eyebrow">Certification catalog</p>
     <h1>Available certification exams</h1>
     <p class="muted hero__lead">
-      Browse your saved certifications. Open one to see who it's for and generate a personalised AI study plan.
+      Browse the certifications shared by everyone. Open one to see who it's for, generate a personalised AI
+      study plan, and track whether you've passed it.
     </p>
   </div>
   <div class="hero__actions">
     <span class="chip chip--neutral">{{ store.count() }} {{ store.count() === 1 ? 'exam' : 'exams' }}</span>
     @if (store.signedIn() && !showForm()) {
-      <button type="button" class="btn btn--primary" [disabled]="store.loading()" (click)="showForm.set(true)">
-        + Add certification
+      <button type="button" class="btn btn--primary" [disabled]="store.loading()" (click)="openForm()">
+        + Add to the shared catalog
       </button>
     }
   </div>
 </section>
 
-@if (store.accountError()) {
+@if (store.error()) {
   <div class="alert alert--error catalog-error" role="alert">
-    <span>{{ store.accountError() }}</span>
-    @if (store.signedIn()) {
-      <button type="button" class="btn btn--ghost btn--sm" (click)="reloadAccountCatalog()">Retry</button>
-    }
+    <span>{{ store.error() }}</span>
+    <button type="button" class="btn btn--ghost btn--sm" (click)="store.reload()">Retry</button>
   </div>
 }
 
 @if (showForm()) {
-  <app-certification-form (saved)="onAdd($event)" (cancelled)="showForm.set(false)" />
+  @if (addError()) {
+    <div class="alert alert--error catalog-error" role="alert">{{ addError() }}</div>
+  }
+  <app-certification-form (saved)="onAdd($event)" (cancelled)="closeForm()" />
 }
 
 <p class="visually-hidden" aria-live="polite">{{ announcement() }}</p>
 
-@if (store.loading()) {
+@if (store.signedIn()) {
+  <div class="views" role="group" aria-label="Which certifications to show">
+    <button
+      type="button"
+      class="btn btn--sm views__option"
+      [attr.aria-pressed]="view() === 'all'"
+      (click)="selectView('all')"
+    >
+      All certifications
+    </button>
+    <button
+      type="button"
+      class="btn btn--sm views__option"
+      [attr.aria-pressed]="view() === 'mine'"
+      (click)="selectView('mine')"
+    >
+      My tracker ({{ tracked().length }})
+    </button>
+  </div>
+
+  @if (view() === 'mine' && trackers.error()) {
+    <div class="alert alert--error catalog-error" role="alert">
+      <span>{{ trackers.error() }}</span>
+      <button type="button" class="btn btn--ghost btn--sm" (click)="trackers.reload()">Retry</button>
+    </div>
+  }
+} @else if (!store.loading()) {
+  <p class="muted catalog-hint">Sign in to track the certifications you're working on and record your results.</p>
+}
+
+@if (loading()) {
   <p class="muted catalog-loading" role="status">Loading certifications…</p>
-} @else if (store.count() > 0) {
+} @else if (visible().length > 0) {
   <ul class="grid" role="list">
-    @for (cert of store.certifications(); track cert.id) {
+    @for (cert of visible(); track cert.id) {
       <li>
-        <app-certification-card [certification]="cert" />
+        <app-certification-card [certification]="cert" [status]="trackers.statusOf(cert.id)" />
       </li>
     }
   </ul>
-} @else {
+} @else if (view() === 'mine') {
+  <div class="panel empty">
+    <h2>You aren't tracking any certifications yet</h2>
+    <p class="muted">Open a certification from the catalog and choose “Track this certification”.</p>
+    <button type="button" class="btn btn--primary" (click)="selectView('all')">Browse all certifications</button>
+  </div>
+} @else if (!store.error()) {
   <div class="panel empty">
     <h2>No certifications yet</h2>
-    <p class="muted">Add a certification to start your catalog.</p>
+    <p class="muted">
+      @if (store.signedIn()) {
+        Add the first certification to the shared catalog.
+      } @else {
+        Sign in to add the first certification to the shared catalog.
+      }
+    </p>
   </div>
 }
