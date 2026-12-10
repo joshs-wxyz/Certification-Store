@@ -6,7 +6,7 @@
 
 Internal web app (rough draft) listing the certification exams available to employees.
 
-- **Catalog (`/`)**: starts empty. Guests save to browser `localStorage`; signed-in users save to SQLite, scoped to their account. The two catalogs are never merged. Email/password accounts and sessions live in SQLite.
+- **Catalog (`/`)**: starts empty and can be searched by title or short description. Guests save to browser `localStorage`; signed-in users save to SQLite, scoped to their account. The two catalogs are never merged. Email/password accounts and sessions live in SQLite.
 - **Add form**: the details fields stay locked until **Check certification validity** (Gen AI) returns `valid`; the AI then drafts editable descriptions. **Manual override:** when the check is inconclusive (every provider failed, `uncertain`, or `not_found` without web search), the user can confirm in a modal and fill the fields in themselves. The entry is saved with `unverified: true` and shows an "Unverified" badge on the card and details page. `retired`, and `not_found` backed by web search, stay blocked.
 - **Delete**: signed-in users only, from the details page only (never from catalog cards), always through a confirmation modal.
 - **Details (`/certifications/:id`)**: title, full description, intended audience, and a **Gen AI study plan** (hard requirement): **Copilot SDK first, Gemini SDK fallback**.

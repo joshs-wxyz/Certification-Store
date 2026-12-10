@@ -29,13 +29,34 @@
   <app-certification-form (saved)="onAdd($event)" (cancelled)="showForm.set(false)" />
 }
 
+<div class="field catalog-search">
+  <label for="catalog-search">Search certifications</label>
+  <input
+    id="catalog-search"
+    class="input"
+    type="search"
+    placeholder="Search title or short description"
+    [formControl]="searchControl"
+  />
+</div>
+
 <p class="visually-hidden" aria-live="polite">{{ announcement() }}</p>
+<p class="visually-hidden" aria-live="polite">
+  @if (!store.loading() && store.count() > 0 && searchQuery()) {
+    {{ filteredCertifications().length }} matching certifications.
+  }
+</p>
 
 @if (store.loading()) {
   <p class="muted catalog-loading" role="status">Loading certifications…</p>
-} @else if (store.count() > 0) {
+} @else if (store.count() === 0) {
+  <div class="panel empty">
+    <h2>No certifications yet</h2>
+    <p class="muted">Add a certification to start your catalog.</p>
+  </div>
+} @else if (filteredCertifications().length > 0) {
   <ul class="grid" role="list">
-    @for (cert of store.certifications(); track cert.id) {
+    @for (cert of filteredCertifications(); track cert.id) {
       <li>
         <app-certification-card [certification]="cert" />
       </li>
@@ -43,7 +64,7 @@
   </ul>
 } @else {
   <div class="panel empty">
-    <h2>No certifications yet</h2>
-    <p class="muted">Add a certification to start your catalog.</p>
+    <h2>No matching certifications</h2>
+    <p class="muted">Try a different search.</p>
   </div>
 }

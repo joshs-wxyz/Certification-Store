@@ -39,6 +39,7 @@ Agents: start here at the beginning of a session on this topic. Continue from th
 
 ## Progress log
 
+- **2026-12-09**: Added client catalog search tests; the pre-push hook remains server-only.
 - **2026-11-24**: Plan agreed (A1–A7). Implemented every task above except the owner's check that the workflow runs on GitHub.
 - **2026-11-24**: Committed on branch `chore/server-tests-and-pr-check` (3 commits) and pushed. The PR into `develop` is opened from the GitHub web UI (no `gh` CLI on the dev machine).
 - **2026-11-24**: Hook changed to warn on feature branches and block only pushes to `develop` (A8). Committed on the same branch.
