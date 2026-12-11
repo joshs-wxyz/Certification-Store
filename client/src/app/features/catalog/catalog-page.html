@@ -30,14 +30,20 @@
 }
 
 <div class="field catalog-search">
-  <label for="catalog-search">Search certifications</label>
-  <input
-    id="catalog-search"
-    class="input"
-    type="search"
-    placeholder="Search title or short description"
-    [formControl]="searchControl"
-  />
+  <div class="catalog-search__input">
+    <svg class="catalog-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m16 16 4 4" />
+    </svg>
+    <input
+      id="catalog-search"
+      class="input"
+      type="search"
+      placeholder="Search title or short description"
+      [formControl]="searchControl"
+    />
+  </div>
 </div>
 
 <p class="visually-hidden" aria-live="polite">{{ announcement() }}</p>

@@ -48,6 +48,25 @@ app-certification-form {
 .catalog-search {
   max-width: 32rem;
   margin-bottom: var(--cs-space-5);
+
+  &__input {
+    position: relative;
+
+    .input {
+      padding-inline-start: calc(var(--cs-space-3) + 1rem + var(--cs-space-3));
+    }
+  }
+
+  &__icon {
+    position: absolute;
+    inset-inline-start: var(--cs-space-3);
+    top: 50%;
+    width: 1rem;
+    height: 1rem;
+    transform: translateY(-50%);
+    color: var(--cs-color-text-muted);
+    pointer-events: none;
+  }
 }
 
 .grid {
