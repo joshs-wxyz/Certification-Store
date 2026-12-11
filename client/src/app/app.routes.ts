@@ -12,5 +12,10 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/certification-detail/certification-detail-page').then((m) => m.CertificationDetailPage),
   },
-  { path: '**', redirectTo: '' },
+    {
+    path: 'profile',
+    title: 'Profile · Certification Store',
+    loadComponent: () => import('./features/profile/profile').then((m) => m.Profile)
+  },
+  { path: '**', redirectTo: '' }, 
 ];
