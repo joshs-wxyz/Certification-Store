@@ -35,6 +35,17 @@
         placeholder="e.g. I'm weak on networking; I prefer hands-on labs over reading"></textarea>
     </div>
 
+    <div class="field generator__notes">
+      <label for="plan-learning-url">Learning resource URL <span class="muted">(optional)</span></label>
+      <input id="plan-learning-url" type="url" class="input" formControlName="learningUrl" maxlength="2048"
+        aria-describedby="plan-learning-hint"
+        [attr.aria-invalid]="form.controls.learningUrl.touched && form.controls.learningUrl.invalid" />
+      <span class="hint" id="plan-learning-hint">Add a public HTTPS link to a guide or course you want to use.</span>
+      @if (form.controls.learningUrl.touched && form.controls.learningUrl.invalid) {
+        <span class="error" role="alert">Enter a public HTTPS URL without embedded credentials.</span>
+      }
+    </div>
+
     <div class="generator__actions">
       @if (loading()) {
         <button type="button" class="btn" (click)="cancel()">Cancel</button>

@@ -37,7 +37,7 @@ export const samplePlan = (): StudyPlan => ({
     { week: 1, theme: 'Cloud concepts', objectives: ['Explain IaaS/PaaS/SaaS'], activities: ['Read the docs'], estimatedHours: 5 },
     { week: 2, theme: 'Practice', objectives: ['Pass a practice exam'], activities: ['Take a practice exam'], estimatedHours: 5 },
   ],
-  resources: [{ title: 'Official docs', type: 'official-docs', note: 'Start here.' }],
+  resources: [{ title: 'Official docs', type: 'official-docs', note: 'Start here.', resourceId: '' }],
   examTips: ['Read each question twice.'],
 });
 

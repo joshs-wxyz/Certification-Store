@@ -6,6 +6,7 @@ import {
   type ProviderFailure,
 } from './ai-errors.js';
 import type { StudyPlanProvider } from './providers/study-plan-provider.js';
+import { learningCandidates, resolveLearningResources } from './learning-resources.js';
 import type {
   CertificationValidation,
   CertificationValidationRequest,
@@ -111,7 +112,8 @@ export class StudyPlanService {
 
   async generate(request: StudyPlanRequest): Promise<StudyPlanResponse> {
     const { value, ...meta } = await this.runWithFallback('study-plan', (p) => p.generate(request));
-    return { plan: value, ...meta, generatedAt: new Date().toISOString() };
+    const resources = resolveLearningResources(value.resources, learningCandidates(request));
+    return { plan: { ...value, resources }, ...meta, generatedAt: new Date().toISOString() };
   }
 
   /**

@@ -71,7 +71,13 @@
             <li>
               <span class="chip chip--neutral">{{ resourceLabel(r.type) }}</span>
               <div>
-                <strong>{{ r.title }}</strong>
+                @if (r.url; as url) {
+                  <a [href]="url" target="_blank" rel="noopener noreferrer">
+                    {{ r.title }} <span class="visually-hidden">(opens in a new tab)</span>
+                  </a>
+                } @else {
+                  <strong>{{ r.title }}</strong>
+                }
                 <p class="muted">{{ r.note }}</p>
               </div>
             </li>

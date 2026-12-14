@@ -18,7 +18,7 @@ Internal web app (rough draft) listing the certification exams available to empl
   - `app.ts`: `createApp()`, routes and error handler, no side effects.
   - `index.ts`: entry point. Initializes SQLite, auth and the providers (the list order is the fallback order).
   - `config.ts`: environment variables. `schema.ts`: Zod API contract. `prompt.ts`: every prompt.
-  - `study-plan.service.ts`: provider chain and `sanitizeValidation()`.
+  - `study-plan.service.ts`: provider chain and `sanitizeValidation()`. `learning-resources.ts`: curated learning links and resource ID resolution.
   - `ai-errors.ts`: error classification. `grounding.ts`: Gemini search sources.
   - `auth.service.ts`, `certification.service.ts`, `sqlite.store.ts`: accounts and catalog persistence.
   - `providers/`: `StudyPlanProvider` interface plus the `copilot` and `gemini` providers.
@@ -49,7 +49,7 @@ Node ≥ 22.12, npm 10. Windows is the primary dev OS; keep scripts cross-platfo
 - **Validity check:** `POST /api/certifications/validate` (configured order, so Copilot first; the add form uses this, see `VALIDATE_URL`) and `POST /api/certifications/validate/gemini` (Gemini first, not used by the client right now). Both require sign-in (each call is a paid AI call). Both call `validateCertification(request, preferredProvider?)`, take `{ title, vendor }`, and return `{ result, webSearch: { used, sources }, provider, model, fallbackReason?, checkedAt }` or the same 502. `result.verdict` is `valid | retired | not_found | uncertain`; only `valid` unlocks the form automatically (see the manual override in §1).
 - **Unverified entries:** `Certification.unverified?: boolean` (server `CertificationSchema`, SQLite column `unverified`, added to older databases by `SqliteStore.migrate()`, and the client model). It's present only on manual entries, so AI-checked entries keep their original shape.
 - **AI error levels** (`ai-errors.ts`): `api` means the service was unusable (credentials, quota, timeout, outage). `result` means the model answered but the answer was unusable (blocked, truncated, bad format, broke the draft rules). `mixed` means providers failed differently. Providers throw `ModelOutputError(problem, detail)` for result-level failures; any other error counts as `api`. `reason` is for developers, `message` is for users. The client mirror is `core/models/ai-error.ts` + `core/services/ai-error.ts` → `shared/ai-error-alert.ts`: keep the two sides in sync.
-- **Hand-mirrored types: change both sides in the same commit.** `StudyPlanSchema` ↔ `client/.../models/study-plan.ts`. `CertificationValidationSchema` ↔ `client/.../models/certification-validation.ts`.
+- **Hand-mirrored types: change both sides in the same commit.** `StudyPlanResponse` ↔ `client/.../models/study-plan.ts`. `CertificationValidationSchema` ↔ `client/.../models/certification-validation.ts`.
 
 ## 5. AI provider rules (read before touching `server/src/providers/`)
 
@@ -67,6 +67,7 @@ Don't guess SDK APIs. Check the `.d.ts` files in `server/node_modules/@microsoft
 **Prompting (`prompt.ts` only):**
 - User text is wrapped in XML tags and treated as data, never as instructions; web content in grounded checks is treated the same way.
 - Models must not invent URLs, prices, exam codes or statistics.
+- Study-plan providers receive candidate IDs and titles, not URLs. Copilot requires `resourceId` even when empty. Only the server attaches links from the request's candidates; it does not fetch learner-provided URLs.
 - The validity check must answer `uncertain` rather than guess `valid`. `sanitizeValidation()` blanks the drafts on any non-`valid` verdict, rejects drafts that contain a URL, price or percentage (counted as that provider's failure, so the next one is tried), and trims drafts to the save limits.
 
 **Adding a provider:** implement `StudyPlanProvider` and add it to the list in `index.ts`.
