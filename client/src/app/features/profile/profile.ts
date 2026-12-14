@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
 import { AuthApi } from '../../core/services/auth.api';
 import { SavedCertificates } from './saved-certificates/saved-certificates';
 import { CreatedCertificates } from './created-certificates/created-certificates';
@@ -12,7 +12,8 @@ import { RouterLink } from '@angular/router';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class Profile {
+  readonly tab = input<string>();
   protected readonly auth = inject(AuthApi);
-  protected readonly activeTab = signal<'saved' | 'created'>('saved');
+  protected readonly activeTab = computed(() => this.tab() === 'created' ? 'created' : 'saved');
   protected readonly confirmingId = signal<string | null>(null);
 }

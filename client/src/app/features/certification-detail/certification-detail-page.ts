@@ -14,7 +14,13 @@ import { StudyPlanGenerator } from '../study-plan/study-plan-generator';
 export class CertificationDetailPage {
   /** Bound from the `:id` route param via withComponentInputBinding(). */
   readonly id = input.required<string>();
+  readonly from = input<string>();
 
+  protected readonly backUrl = computed(() => this.from() === 'created' ? '/profile' : '/');
+  protected readonly backQueryParams = computed(() => this.from() === 'created' ? { tab: 'created' } : null);
+  protected readonly backLabel = computed(() =>
+    this.from() === 'created' ? 'Created Certificates' : 'All certifications',
+  );
   protected readonly store = inject(CertificationStore);
   protected readonly certification = computed(() => this.store.find(this.id()));
   protected readonly deleting = signal(false);

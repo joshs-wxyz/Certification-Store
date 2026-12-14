@@ -34,7 +34,8 @@
           </div>
 
           <h3 class="created-card__title">
-            <a class="created-card__link" [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
+            <a class="created-card__link" [routerLink]="['/certifications', cert.id]"
+              [queryParams]="{ from: 'created' }">{{ cert.title }}</a>
           </h3>
           <p class="created-card__desc">{{ cert.shortDescription }}</p>
 

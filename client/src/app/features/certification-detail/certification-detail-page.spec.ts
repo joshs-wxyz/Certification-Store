@@ -1,8 +1,11 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter } from '@angular/router';
+import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { Certification } from '../../core/models/certification';
+import { AuthApi } from '../../core/services/auth.api';
 import { CertificationStore } from '../../core/services/certification.store';
+import { Profile } from '../profile/profile';
 import { CertificationDetailPage } from './certification-detail-page';
 
 const certification: Certification = {
@@ -55,6 +58,47 @@ describe('CertificationDetailPage delete', () => {
     await render(false);
     expect(el.textContent).toContain('Azure Fundamentals');
     expect(deleteButton()).toBeNull();
+    expect(el.querySelector('.breadcrumb a')?.getAttribute('href')).toBe('/');
+  });
+
+  describe('Created Certificates return navigation', () => {
+    it('returns from details to the profile with the Created Certificates tab selected', async () => {
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([
+            { path: 'profile', component: Profile },
+            { path: 'certifications/:id', component: CertificationDetailPage },
+          ], withComponentInputBinding()),
+          {
+            provide: AuthApi,
+            useValue: { currentUser: signal({ id: 1, name: 'Test', email: 'test@example.com' }) },
+          },
+          {
+            provide: CertificationStore,
+            useValue: {
+              loading: signal(false),
+              accountError: signal(''),
+              signedIn: signal(true),
+              certifications: signal([certification]),
+              isUnsaved: () => false,
+              find: (id: string) => id === certification.id ? certification : undefined,
+            },
+          },
+        ],
+      });
+      const harness = await RouterTestingHarness.create('/profile?tab=created');
+      const cardLink = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.created-card__link')!;
+      expect(cardLink.getAttribute('href')).toBe('/certifications/azure-fundamentals-1?from=created');
+
+      await harness.navigateByUrl(cardLink.getAttribute('href')!, CertificationDetailPage);
+      const backLink = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.breadcrumb a')!;
+      expect(backLink.textContent).toContain('Created Certificates');
+      expect(backLink.getAttribute('href')).toBe('/profile?tab=created');
+
+      await harness.navigateByUrl(backLink.getAttribute('href')!, Profile);
+      expect(harness.routeNativeElement!.querySelector('app-created-certificates')).not.toBeNull();
+      expect(harness.routeNativeElement!.querySelector('app-saved-certificates')).toBeNull();
+    });
   });
 
   it('deletes after confirmation and returns to the catalog', async () => {
