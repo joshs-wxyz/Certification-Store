@@ -6,22 +6,25 @@
 
 Internal web app (rough draft) listing the certification exams available to employees.
 
-- **Catalog (`/`)**: starts empty and can be searched by title or short description. Guests save to browser `localStorage`; signed-in users save to SQLite, scoped to their account. The two catalogs are never merged. Email/password accounts and sessions live in SQLite.
-- **Add form**: the details fields stay locked until **Check certification validity** (Gen AI) returns `valid`; the AI then drafts editable descriptions. **Manual override:** when the check is inconclusive (every provider failed, `uncertain`, or `not_found` without web search), the user can confirm in a modal and fill the fields in themselves. The entry is saved with `unverified: true` and shows an "Unverified" badge on the card and details page. `retired`, and `not_found` backed by web search, stay blocked.
-- **Delete**: signed-in users only, from the details page or the Created Certificates profile cards (never from catalog cards), always through a confirmation modal.
-- **Details (`/certifications/:id`)**: title, full description, intended audience, and a **Gen AI study plan** (hard requirement): **Copilot SDK first, Gemini SDK fallback**.
-  Links from Created Certificates carry `?from=created`; the details Back link returns to `/profile?tab=created`. Profile tabs are selected through the `tab` query parameter; other detail visits return to the catalog.
+- **Catalog (`/`)**: one **shared catalog** in SQLite that everyone, guests included, can browse and search by title or short description. Cards show the signed-in user's saved status. Email/password accounts and sessions live in SQLite. Nothing is stored in `localStorage` any more (the old guest key `cs.certifications.v1` is only cleared). In dev, an **empty** catalog is seeded on startup with 3 well-known certifications (`seed.ts`); they have no creator but are ordinary entries (anyone signed in can delete them; a fully emptied catalog is seeded again on the next dev start).
+- **Saved certificates (trackers)**: a signed-in user saves a catalog entry from its details page ("Save this certification"). In code and the API this is a **tracker**; users only ever see the word "saved". A tracker holds only a status: `in_progress` (the default), `passed` or `failed`. Trackers are private to each account. Guests can't save.
+- **Profile (`/profile`)**: signed-in only. Tabs are picked by the `tab` query parameter: **Saved Certificates** (`tab=saved`, the default; the user's trackers with status) and **Created Certificates** (`tab=created`; entries this user added, from `GET /api/my/created-certifications`).
+- **Add form** (signed-in users, adds to the shared catalog): the details fields stay locked until **Check certification validity** (Gen AI) returns `valid`; the AI then drafts editable descriptions. **Manual override:** when the check is inconclusive (every provider failed, `uncertain`, or `not_found` without web search), the user can confirm in a modal and fill the fields in themselves. The entry is saved with `unverified: true` and shows an "Unverified" badge on the card and details page. `retired`, and `not_found` backed by web search, stay blocked.
+- **Delete**: **any signed-in user can delete any catalog entry**, seeded ones included. Deleting removes the entry for everyone **and every user's tracker for it**. Only from the details page or the Created Certificates profile cards (never from catalog cards), always through a confirmation modal that first fetches the entry's `trackerCount` and warns how many people will lose their progress (`shared/catalog-delete-message.ts`). "Remove from saved" also asks for confirmation.
+- **Details (`/certifications/:id`)**: title, full description, intended audience, the user's saved status ("My progress"), and a **Gen AI study plan** (hard requirement): **Copilot SDK first, Gemini SDK fallback**.
+  Links from the profile tabs carry `?from=created` or `?from=saved`; the details Back link then returns to `/profile?tab=created|saved`. Other detail visits return to the catalog.
 
 ## 2. Layout
 
-- `client/`: Angular 21 SPA. `src/app/core/{models,services}` (all HTTP goes through services), `shared/` (`ai-error-alert`, `confirm-dialog`), `features/{auth,catalog,certification-detail,study-plan}`. Styles: `src/styles/tokens.css` (the only place colors are defined) and `src/styles.scss` (globals and utilities). `proxy.conf.json` sends `/api` to `:3000`.
+- `client/`: Angular 21 SPA. `src/app/core/{models,services}` (all HTTP goes through services), `shared/` (`ai-error-alert`, `confirm-dialog`, `catalog-delete-message`), `features/{auth,catalog,certification-detail,profile,study-plan}`. Styles: `src/styles/tokens.css` (the only place colors are defined) and `src/styles.scss` (globals and utilities). `proxy.conf.json` sends `/api` to `:3000`.
 - `server/src/`: Express 5 BFF (TypeScript, ESM).
   - `app.ts`: `createApp()`, routes and error handler, no side effects.
   - `index.ts`: entry point. Initializes SQLite, auth and the providers (the list order is the fallback order).
   - `config.ts`: environment variables. `schema.ts`: Zod API contract. `prompt.ts`: every prompt.
   - `study-plan.service.ts`: provider chain and `sanitizeValidation()`. `learning-resources.ts`: curated learning links and resource ID resolution.
   - `ai-errors.ts`: error classification. `grounding.ts`: Gemini search sources.
-  - `auth.service.ts`, `certification.service.ts`, `sqlite.store.ts`: accounts and catalog persistence.
+  - `seed.ts`: dev-only starter entries for an empty catalog, called from `index.ts`.
+  - `auth.service.ts`, `certification.service.ts` (`CatalogStore`/`TrackerStore` interfaces, server-side id generation), `sqlite.store.ts`: accounts, shared catalog and tracker persistence.
   - `providers/`: `StudyPlanProvider` interface plus the `copilot` and `gemini` providers.
   - `test/helpers.ts`: test stubs. `tsconfig.build.json` keeps specs and `test/` out of `dist`.
 - Also: `.githooks/pre-push`, `docs/plans/`, `README.md` (human setup guide), root `package.json` (scripts only).
@@ -48,9 +51,12 @@ Node ≥ 22.12, npm 10. Windows is the primary dev OS; keep scripts cross-platfo
 - **Auth:** passwords are hashed with scrypt and a per-user salt. Sessions are opaque tokens stored as SHA-256 hashes and sent in HttpOnly, SameSite=Lax cookies (Secure outside dev).
 - **Study plan:** `POST /api/study-plan` → `StudyPlanService` tries the providers in order and returns `{ plan, provider, model, fallbackReason?, generatedAt }`. When every provider fails, it returns **502** `{ error, category, message, failures: [{ provider, category, reason, message }] }`.
 - **Validity check:** `POST /api/certifications/validate` (configured order, so Copilot first; the add form uses this, see `VALIDATE_URL`) and `POST /api/certifications/validate/gemini` (Gemini first, not used by the client right now). Both require sign-in (each call is a paid AI call). Both call `validateCertification(request, preferredProvider?)`, take `{ title, vendor }`, and return `{ result, webSearch: { used, sources }, provider, model, fallbackReason?, checkedAt }` or the same 502. `result.verdict` is `valid | retired | not_found | uncertain`; only `valid` unlocks the form automatically (see the manual override in §1).
-- **Unverified entries:** `Certification.unverified?: boolean` (server `CertificationSchema`, SQLite column `unverified`, added to older databases by `SqliteStore.migrate()`, and the client model). It's present only on manual entries, so AI-checked entries keep their original shape.
+- **Catalog:** `GET /api/catalog` (anyone; the same list for every viewer, no user ids), `GET /api/catalog/:id` (anyone; the entry plus `trackerCount`, 404 if missing), `POST /api/catalog` (signed in; body is `NewCertificationSchema`, the server generates `id` and `createdAt`; 409 for a duplicate title and vendor, case-insensitive), `DELETE /api/catalog/:id` (signed in, any user, any entry; 204, or 404 if missing; trackers cascade). `created_by` is kept only as a record of who added an entry. SQLite tables: `catalog_certifications` (unique on `lower(title), lower(vendor)`) and `certification_trackers` (keyed by `user_id, certification_id`, cascades when either side is deleted). The old per-user `certifications` table is dropped on startup.
+- **Created by me:** `GET /api/my/created-certifications` (signed in) returns `{ ids }` of the entries the session's user added (`created_by`). It lives outside `/api/catalog/:id` so it can't clash with an entry id, and catalog responses stay free of user data.
+- **Trackers:** `GET /api/trackers`, `PUT /api/trackers/:certificationId` with `{ status }` (creates or updates; 404 for an unknown certification), `DELETE /api/trackers/:certificationId` (404 if not tracked). All signed in, always scoped to the session's user.
+- **Unverified entries:** `Certification.unverified?: boolean` (server `CertificationSchema`, SQLite column `unverified`, and the client model). It's present only on manual entries, so AI-checked entries keep their original shape.
 - **AI error levels** (`ai-errors.ts`): `api` means the service was unusable (credentials, quota, timeout, outage). `result` means the model answered but the answer was unusable (blocked, truncated, bad format, broke the draft rules). `mixed` means providers failed differently. Providers throw `ModelOutputError(problem, detail)` for result-level failures; any other error counts as `api`. `reason` is for developers, `message` is for users. The client mirror is `core/models/ai-error.ts` + `core/services/ai-error.ts` → `shared/ai-error-alert.ts`: keep the two sides in sync.
-- **Hand-mirrored types: change both sides in the same commit.** `StudyPlanResponse` ↔ `client/.../models/study-plan.ts`. `CertificationValidationSchema` ↔ `client/.../models/certification-validation.ts`.
+- **Hand-mirrored types: change both sides in the same commit.** `StudyPlanResponse` ↔ `client/.../models/study-plan.ts`. `CertificationValidationSchema` ↔ `client/.../models/certification-validation.ts`. `CertificationSchema` ↔ `client/.../models/certification.ts`. `TRACKER_STATUSES`/`TrackerSchema` ↔ `client/.../models/tracker.ts`.
 
 ## 5. AI provider rules (read before touching `server/src/providers/`)
 
@@ -79,7 +85,7 @@ Don't guess SDK APIs. Check the `.d.ts` files in `server/node_modules/@microsoft
 - Reactive Forms with `NonNullableFormBuilder` (not Signal Forms). Routes use lazy `loadComponent`; route params bind to inputs.
 - Components never call `HttpClient` directly; go through `core/services/`.
 - Naming: `catalog-page.ts` / `CatalogPage` (no `.component` or `Component` suffix), selector prefix `app-`. Pages use separate `.html`/`.scss` files; small components can be inline.
-- `CertificationStore` holds catalog state. The guest `localStorage` key is `cs.certifications.v1`; wrap every `localStorage` access in try/catch.
+- `CertificationStore` holds the shared catalog (loaded once; the same for every viewer) and, through `loadCreated()`, the signed-in user's created entries (`created`). The Created tab calls `loadCreated()` each time it opens. `TrackerStore` holds the signed-in user's trackers (cleared on sign-out). Wrap every `localStorage` access in try/catch.
 - **Styling:** never hard-code colors. Use the `--cs-color-*`, `--cs-space-*`, `--cs-radius-*`, `--cs-shadow-*` and `--cs-text-*` tokens (raw palette steps only for decoration). A new token needs light **and** dark values, in both dark blocks. Reuse the utilities in `styles.scss` (`.btn*`, `.panel`, `.field`, `.input`, `.chip*`, `.alert--*`, `.container`, `.muted`, `.visually-hidden`). Component style budget: 6 kB warning, 12 kB error.
 - Deletes go through `shared/confirm-dialog.ts`: never `window.confirm()`, never on a single click.
 - **Accessibility:** contrast ≥ 4.5:1 for text and ≥ 3:1 for UI, a visible `:focus-visible`, a label on every input, `aria-live` for async status, and nothing that works only on hover.
@@ -116,9 +122,9 @@ Don't guess SDK APIs. Check the `.d.ts` files in `server/node_modules/@microsoft
 
 ## 11. Known gaps (ask before "fixing")
 
-- No roles or SSO: anyone can register, and each account manages only its own catalog.
+- No roles or SSO: anyone can register, add to the shared catalog **and delete any entry** (wiping everyone's trackers for it). There's no moderation, audit log or undo.
 - Study plans aren't saved, and validity results aren't cached.
-- The validity gate is client-only: `POST /api/certifications` accepts unchecked entries, and the `unverified` flag is self-reported by the client. Study plans for unverified entries are built from user-written text. Copilot (checked first) has no web search, so very new certifications may come back `uncertain`; Gemini with Google Search runs only if Copilot fails.
+- The validity gate is client-only: `POST /api/catalog` accepts unchecked entries, and the `unverified` flag is self-reported by the client. Study plans for unverified entries are built from user-written text. Copilot (checked first) has no web search, so very new certifications may come back `uncertain`; Gemini with Google Search runs only if Copilot fails.
 - Client and server types are duplicated (a shared package is a candidate).
 - Copilot production hardening is still to do (`mode: 'empty'`, explicit `runtime.baseDirectory`, service token).
 - The pre-push hook doesn't run client tests yet (optional, see §12).

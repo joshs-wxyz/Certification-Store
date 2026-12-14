@@ -15,6 +15,9 @@ export interface Certification {
   createdAt: string;
   /** Added manually because the AI validity check failed or was inconclusive. Absent when AI-verified. */
   unverified?: boolean;
+  /** Only on `GET /api/catalog/:id`: how many users track this entry (they lose it if it's deleted). */
+  trackerCount?: number;
 }
 
-export type NewCertification = Omit<Certification, 'id' | 'createdAt'>;
+/** What the add form sends. The server generates `id` and `createdAt`. */
+export type NewCertification = Omit<Certification, 'id' | 'createdAt' | 'trackerCount'>;

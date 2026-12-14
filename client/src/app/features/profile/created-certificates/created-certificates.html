@@ -9,14 +9,18 @@
   (cancelled)="cancelDelete()"
 />
 
-@if (store.accountError()) {
-  <div class="alert alert--error" role="alert">
-    <span>{{ store.accountError() }}</span>
-    <button class="btn btn--ghost btn--sm" type="button" (click)="store.reloadAccountCatalog()">
+@if (deleteError()) {
+  <p class="alert alert--error created-alert" role="alert">{{ deleteError() }}</p>
+}
+
+@if (loadError()) {
+  <div class="alert alert--error created-alert" role="alert">
+    <span>{{ loadError() }}</span>
+    <button class="btn btn--ghost btn--sm" type="button" (click)="retry()">
       Retry
     </button>
   </div>
-} @else if (store.loading()) {
+} @else if (loading()) {
   <p class="muted" role="status">Loading created certificates…</p>
 } @else {
   <ul class="created-grid" role="list">
@@ -48,6 +52,7 @@
                 [attr.aria-label]="'Delete ' + cert.title"
                 title="Delete certificate"
                 [disabled]="deleting()"
+                [attr.aria-busy]="checkingDelete() && selectedCertification()?.id === cert.id"
                 (click)="requestDelete(cert)"
               >
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"

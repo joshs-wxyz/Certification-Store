@@ -1,9 +1,25 @@
 import { DatabaseSync } from 'node:sqlite';
 import type { AuthStore, AuthUser } from './auth.service.js';
-import type { CertificationStore } from './certification.service.js';
-import type { Certification } from './schema.js';
+import {
+  DuplicateCertificationError,
+  type CatalogDeleteResult,
+  type CatalogStore,
+  type TrackerStore,
+} from './certification.service.js';
+import type { Certification, Tracker, TrackerStatus } from './schema.js';
 
-export class SqliteStore implements AuthStore, CertificationStore {
+/** SQLITE_CONSTRAINT_UNIQUE extended result code. */
+const SQLITE_CONSTRAINT_UNIQUE = 2067;
+
+type CatalogRow = Omit<Certification, 'intendedFor' | 'unverified' | 'trackerCount'> & {
+  intendedFor: string;
+  unverified: number;
+};
+
+const CATALOG_COLUMNS = `id, title, vendor, level, short_description AS shortDescription,
+  description, intended_for AS intendedFor, created_at AS createdAt, unverified`;
+
+export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
   private readonly database: DatabaseSync;
 
   constructor(path: string) {
@@ -24,31 +40,39 @@ export class SqliteStore implements AuthStore, CertificationStore {
         expires_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS auth_sessions_expires_at ON auth_sessions(expires_at);
-      CREATE TABLE IF NOT EXISTS certifications (
-        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-        id TEXT NOT NULL,
+
+      -- The per-user catalogs were replaced by the shared catalog plus trackers (no data migration).
+      DROP INDEX IF EXISTS certifications_by_user;
+      DROP TABLE IF EXISTS certifications;
+
+      CREATE TABLE IF NOT EXISTS catalog_certifications (
+        id TEXT PRIMARY KEY,
         title TEXT NOT NULL,
         vendor TEXT NOT NULL,
         level TEXT NOT NULL,
         short_description TEXT NOT NULL,
         description TEXT NOT NULL,
         intended_for TEXT NOT NULL,
-        created_at TEXT NOT NULL,
         unverified INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (user_id, id)
+        created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL
       );
-      CREATE INDEX IF NOT EXISTS certifications_by_user ON certifications(user_id, created_at DESC);
-    `);
-    this.migrate();
-    this.database.exec('PRAGMA foreign_keys = ON');
-  }
+      -- lower() folds ASCII only, which is enough to catch the common duplicates.
+      CREATE UNIQUE INDEX IF NOT EXISTS catalog_title_vendor
+        ON catalog_certifications(lower(title), lower(vendor));
+      CREATE INDEX IF NOT EXISTS catalog_created_at ON catalog_certifications(created_at DESC);
 
-  /** Adds columns introduced after a database file was first created. */
-  private migrate(): void {
-    const columns = this.database.prepare('PRAGMA table_info(certifications)').all() as Array<{ name: string }>;
-    if (!columns.some((column) => column.name === 'unverified')) {
-      this.database.exec('ALTER TABLE certifications ADD COLUMN unverified INTEGER NOT NULL DEFAULT 0');
-    }
+      CREATE TABLE IF NOT EXISTS certification_trackers (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        certification_id TEXT NOT NULL REFERENCES catalog_certifications(id) ON DELETE CASCADE,
+        status TEXT NOT NULL CHECK (status IN ('in_progress', 'passed', 'failed')),
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, certification_id)
+      );
+      CREATE INDEX IF NOT EXISTS trackers_by_certification ON certification_trackers(certification_id);
+    `);
+    this.database.exec('PRAGMA foreign_keys = ON');
   }
 
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser {
@@ -90,53 +114,111 @@ export class SqliteStore implements AuthStore, CertificationStore {
     this.database.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
   }
 
-  listForUser(userId: number): Certification[] {
+  listCatalog(): Certification[] {
     const rows = this.database
-      .prepare(
-        `SELECT id, title, vendor, level, short_description AS shortDescription,
-                description, intended_for AS intendedFor, created_at AS createdAt, unverified
-         FROM certifications WHERE user_id = ? ORDER BY created_at DESC, id`,
-      )
-      .all(userId) as Array<
-      Omit<Certification, 'intendedFor' | 'unverified'> & { intendedFor: string; unverified: number }
-    >;
-
-    return rows.map(({ unverified, ...row }) => ({
-      ...row,
-      intendedFor: parseIntendedFor(row.intendedFor),
-      // Only manual entries carry the flag, so AI-checked entries keep their original shape.
-      ...(unverified ? { unverified: true } : {}),
-    }));
+      .prepare(`SELECT ${CATALOG_COLUMNS} FROM catalog_certifications ORDER BY created_at DESC, id`)
+      .all() as CatalogRow[];
+    return rows.map(toCertification);
   }
 
-  addForUser(userId: number, certification: Certification): void {
-    this.database
+  findCatalogEntry(id: string): Certification | undefined {
+    const row = this.database
       .prepare(
-        `INSERT INTO certifications
-         (user_id, id, title, vendor, level, short_description, description, intended_for, created_at, unverified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `SELECT ${CATALOG_COLUMNS},
+                (SELECT COUNT(*) FROM certification_trackers WHERE certification_id = catalog_certifications.id) AS trackerCount
+         FROM catalog_certifications WHERE id = ?`,
       )
-      .run(
-        userId,
-        certification.id,
-        certification.title,
-        certification.vendor,
-        certification.level,
-        certification.shortDescription,
-        certification.description,
-        JSON.stringify(certification.intendedFor),
-        certification.createdAt,
-        certification.unverified ? 1 : 0,
-      );
+      .get(id) as (CatalogRow & { trackerCount: number }) | undefined;
+    if (!row) return undefined;
+    const { trackerCount, ...entry } = row;
+    return { ...toCertification(entry), trackerCount: Number(trackerCount) };
   }
 
-  removeForUser(userId: number, id: string): void {
-    this.database.prepare('DELETE FROM certifications WHERE user_id = ? AND id = ?').run(userId, id);
+  hasCatalogEntry(id: string): boolean {
+    return this.database.prepare('SELECT 1 FROM catalog_certifications WHERE id = ?').get(id) !== undefined;
+  }
+
+  listCreatedIds(userId: number): string[] {
+    const rows = this.database
+      .prepare('SELECT id FROM catalog_certifications WHERE created_by = ? ORDER BY created_at DESC, id')
+      .all(userId) as Array<{ id: string }>;
+    return rows.map(({ id }) => id);
+  }
+
+  addToCatalog(createdBy: number | null, certification: Certification): void {
+    try {
+      this.database
+        .prepare(
+          `INSERT INTO catalog_certifications
+           (id, title, vendor, level, short_description, description, intended_for, unverified, created_by, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          certification.id,
+          certification.title,
+          certification.vendor,
+          certification.level,
+          certification.shortDescription,
+          certification.description,
+          JSON.stringify(certification.intendedFor),
+          certification.unverified ? 1 : 0,
+          createdBy,
+          certification.createdAt,
+        );
+    } catch (error) {
+      if ((error as { errcode?: unknown }).errcode === SQLITE_CONSTRAINT_UNIQUE) {
+        throw new DuplicateCertificationError();
+      }
+      throw error;
+    }
+  }
+
+  deleteFromCatalog(id: string): CatalogDeleteResult {
+    // Every user's tracker for this entry goes with it (ON DELETE CASCADE).
+    const result = this.database.prepare('DELETE FROM catalog_certifications WHERE id = ?').run(id);
+    return Number(result.changes) > 0 ? 'deleted' : 'not_found';
+  }
+
+  listTrackers(userId: number): Tracker[] {
+    return this.database
+      .prepare(
+        `SELECT certification_id AS certificationId, status, created_at AS createdAt, updated_at AS updatedAt
+         FROM certification_trackers WHERE user_id = ? ORDER BY updated_at DESC, certification_id`,
+      )
+      .all(userId) as Tracker[];
+  }
+
+  setTracker(userId: number, certificationId: string, status: TrackerStatus): Tracker {
+    const now = new Date().toISOString();
+    return this.database
+      .prepare(
+        `INSERT INTO certification_trackers (user_id, certification_id, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (user_id, certification_id) DO UPDATE SET status = excluded.status, updated_at = excluded.updated_at
+         RETURNING certification_id AS certificationId, status, created_at AS createdAt, updated_at AS updatedAt`,
+      )
+      .get(userId, certificationId, status, now, now) as Tracker;
+  }
+
+  removeTracker(userId: number, certificationId: string): boolean {
+    const result = this.database
+      .prepare('DELETE FROM certification_trackers WHERE user_id = ? AND certification_id = ?')
+      .run(userId, certificationId);
+    return Number(result.changes) > 0;
   }
 
   close(): void {
     this.database.close();
   }
+}
+
+function toCertification({ unverified, ...row }: CatalogRow): Certification {
+  return {
+    ...row,
+    intendedFor: parseIntendedFor(row.intendedFor),
+    // The flag appears only when true, so AI-checked entries keep the plain shape.
+    ...(unverified ? { unverified: true } : {}),
+  };
 }
 
 function parseIntendedFor(value: string): string[] {

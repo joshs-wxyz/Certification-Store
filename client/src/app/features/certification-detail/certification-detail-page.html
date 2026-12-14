@@ -4,8 +4,8 @@
 
 @if (store.loading()) {
   <div class="panel" role="status">Loading certification…</div>
-} @else if (store.accountError()) {
-  <div class="panel alert alert--error" role="alert">{{ store.accountError() }}</div>
+} @else if (store.error()) {
+  <div class="panel alert alert--error" role="alert">{{ store.error() }}</div>
 } @else if (certification(); as cert) {
   <header class="detail-header">
     <div class="detail-header__meta">
@@ -13,18 +13,20 @@
       @if (cert.vendor) { <span class="chip chip--accent">{{ cert.vendor }}</span> }
       @if (cert.unverified) { <span class="chip chip--warning">Unverified</span> }
       @if (store.signedIn()) {
+        <!-- Not disabled while checking, so focus stays on it and returns to it when the dialog closes. -->
         <button
           type="button"
           class="btn btn--danger btn--sm detail-header__delete"
           [disabled]="deleting()"
-          (click)="confirmDelete.open()"
+          [attr.aria-busy]="checkingDelete()"
+          (click)="openDelete(cert.id, confirmDelete)"
         >
-          {{ deleting() ? 'Deleting…' : 'Delete certification' }}
+          {{ deleting() ? 'Deleting…' : checkingDelete() ? 'Checking…' : 'Delete certification' }}
         </button>
         <app-confirm-dialog
           #confirmDelete
           title="Delete this certification?"
-          [message]="'“' + cert.title + '” will be removed from your catalog. This can’t be undone.'"
+          [message]="deleteMessage()"
           confirmLabel="Delete certification"
           (confirmed)="delete(cert.id)"
         />
@@ -32,13 +34,65 @@
     </div>
     <h1>{{ cert.title }}</h1>
     <p class="muted detail-header__lead">{{ cert.shortDescription }}</p>
+    @if (deleteError()) {
+      <p class="alert alert--error detail-header__notice" role="alert">{{ deleteError() }}</p>
+    }
     @if (cert.unverified) {
-      <p class="alert alert--warning detail-header__unverified">
+      <p class="alert alert--warning detail-header__notice">
         This certification was added manually because the AI couldn't verify it. Its details, and any study
         plan built from them, rely on what was entered. Check the provider's official page.
       </p>
     }
   </header>
+
+  <section class="panel progress" aria-labelledby="progress-heading">
+    <h2 id="progress-heading">My progress</h2>
+    @if (!store.signedIn()) {
+      <p class="muted progress__text">Sign in to save this certification and record whether you passed.</p>
+    } @else if (trackers.loading()) {
+      <p class="muted progress__text" role="status">Loading your saved certificates…</p>
+    } @else if (trackers.error()) {
+      <div class="alert alert--error progress__alert" role="alert">
+        <span>{{ trackers.error() }}</span>
+        <button type="button" class="btn btn--ghost btn--sm" (click)="trackers.reload()">Retry</button>
+      </div>
+    } @else if (status(); as current) {
+      <fieldset class="progress__statuses" [disabled]="savingTracker()">
+        <legend class="progress__legend">Your status</legend>
+        @for (option of statuses; track option) {
+          <label class="progress__option">
+            <input
+              type="radio"
+              name="tracker-status"
+              [value]="option"
+              [checked]="option === current"
+              (change)="changeStatus($event, cert.id, option)"
+            />
+            {{ statusLabels[option] }}
+          </label>
+        }
+      </fieldset>
+      <button type="button" class="btn btn--ghost btn--sm" [disabled]="savingTracker()" (click)="confirmUntrack.open()">
+        Remove from saved
+      </button>
+      <app-confirm-dialog
+        #confirmUntrack
+        title="Remove from saved certificates?"
+        [message]="'“' + cert.title + '” will be removed from your saved certificates, along with your status. It stays in the shared catalog.'"
+        confirmLabel="Remove from saved"
+        (confirmed)="untrack(cert.id)"
+      />
+    } @else {
+      <p class="muted progress__text">Save this certification to record your result.</p>
+      <button type="button" class="btn btn--primary" [disabled]="savingTracker()" (click)="track(cert.id)">
+        {{ savingTracker() ? 'Saving…' : 'Save this certification' }}
+      </button>
+    }
+    @if (trackerError()) {
+      <p class="alert alert--error progress__alert" role="alert">{{ trackerError() }}</p>
+    }
+    <p class="visually-hidden" aria-live="polite">{{ trackerMessage() }}</p>
+  </section>
 
   <div class="detail-layout">
     <section class="panel" aria-labelledby="about-heading">
@@ -62,7 +116,7 @@
     <h1>Certification not found</h1>
     <p class="muted">It may have been deleted from the catalog.</p>
     <a [routerLink]="backUrl()" [queryParams]="backQueryParams()" class="btn btn--primary">
-      {{ from() === 'created' ? 'Back to Created Certificates' : 'Back to catalog' }}
+      {{ backUrl() === '/' ? 'Back to catalog' : 'Back to ' + backLabel() }}
     </a>
   </div>
 }

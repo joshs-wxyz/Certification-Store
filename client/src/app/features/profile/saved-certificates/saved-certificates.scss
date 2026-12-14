@@ -5,3 +5,18 @@
 .saved-card h3 {
   margin-top: var(--cs-space-3);
 }
+
+.saved-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+}
+
+.saved-alert {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--cs-space-3);
+  margin-bottom: var(--cs-space-5);
+}

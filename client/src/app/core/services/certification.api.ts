@@ -1,7 +1,8 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, throwError } from 'rxjs';
-import { Certification } from '../models/certification';
+import { Certification, NewCertification } from '../models/certification';
+import { toApiError } from './http-error';
 
 interface CertificationListResponse {
   certifications: Certification[];
@@ -11,32 +12,44 @@ interface CertificationResponse {
   certification: Certification;
 }
 
+/** The shared catalog. Anyone can read it; adding and deleting need a signed-in session. */
 @Injectable({ providedIn: 'root' })
 export class CertificationApi {
   private readonly http = inject(HttpClient);
 
   list(): Observable<Certification[]> {
-    return this.http.get<CertificationListResponse>('/api/certifications').pipe(
+    return this.http.get<CertificationListResponse>('/api/catalog').pipe(
       map(({ certifications }) => certifications),
-      catchError((error: HttpErrorResponse) => throwError(() => new Error(toMessage(error)))),
+      catchError((error: HttpErrorResponse) => throwError(() => toApiError(error))),
     );
   }
 
-  add(certification: Certification): Observable<Certification> {
-    return this.http.post<CertificationResponse>('/api/certifications', certification).pipe(
+  /** One entry with a fresh `trackerCount`. */
+  get(id: string): Observable<Certification> {
+    return this.http.get<CertificationResponse>(`/api/catalog/${encodeURIComponent(id)}`).pipe(
+      map(({ certification }) => certification),
+      catchError((error: HttpErrorResponse) => throwError(() => toApiError(error))),
+    );
+  }
+
+  add(certification: NewCertification): Observable<Certification> {
+    return this.http.post<CertificationResponse>('/api/catalog', certification).pipe(
       map(({ certification: saved }) => saved),
-      catchError((error: HttpErrorResponse) => throwError(() => new Error(toMessage(error)))),
+      catchError((error: HttpErrorResponse) => throwError(() => toApiError(error))),
     );
   }
 
   remove(id: string): Observable<void> {
-    return this.http.delete<void>(`/api/certifications/${encodeURIComponent(id)}`).pipe(
-      catchError((error: HttpErrorResponse) => throwError(() => new Error(toMessage(error)))),
+    return this.http.delete<void>(`/api/catalog/${encodeURIComponent(id)}`).pipe(
+      catchError((error: HttpErrorResponse) => throwError(() => toApiError(error))),
     );
   }
-}
 
-function toMessage(error: HttpErrorResponse): string {
-  if (error.status === 0) return 'Could not reach the certification service. Is the server running?';
-  return error.error?.error ?? `Unexpected error (${error.status}).`;
+  /** Ids of the entries the signed-in user added (the profile's Created tab). */
+  listCreatedIds(): Observable<string[]> {
+    return this.http.get<{ ids: string[] }>('/api/my/created-certifications').pipe(
+      map(({ ids }) => ids),
+      catchError((error: HttpErrorResponse) => throwError(() => toApiError(error))),
+    );
+  }
 }
