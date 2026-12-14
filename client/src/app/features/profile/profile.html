@@ -18,7 +18,8 @@
       class="btn"
       type="button"
       [attr.aria-pressed]="activeTab() === 'saved'"
-      (click)="activeTab.set('saved')"
+      routerLink="/profile"
+      [queryParams]="{ tab: 'saved' }"
     >
       Saved Certificates
     </button>
@@ -26,7 +27,8 @@
       class="btn"
       type="button"
       [attr.aria-pressed]="activeTab() === 'created'"
-      (click)="activeTab.set('created')"
+      routerLink="/profile"
+      [queryParams]="{ tab: 'created' }"
     >
       Created Certificates
     </button>

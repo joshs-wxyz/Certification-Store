@@ -1,5 +1,5 @@
 <nav aria-label="Breadcrumb" class="breadcrumb">
-  <a routerLink="/">← All certifications</a>
+  <a [routerLink]="backUrl()" [queryParams]="backQueryParams()">← {{ backLabel() }}</a>
 </nav>
 
 @if (store.loading()) {
@@ -61,6 +61,8 @@
   <div class="panel not-found">
     <h1>Certification not found</h1>
     <p class="muted">It may have been deleted from the catalog.</p>
-    <a routerLink="/" class="btn btn--primary">Back to catalog</a>
+    <a [routerLink]="backUrl()" [queryParams]="backQueryParams()" class="btn btn--primary">
+      {{ from() === 'created' ? 'Back to Created Certificates' : 'Back to catalog' }}
+    </a>
   </div>
 }
