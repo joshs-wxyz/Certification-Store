@@ -21,7 +21,7 @@ Certification-Store/
 | **Validity check (Gen AI)** | In the add form, enter the certification name and provider, then click **Check certification validity**. The other fields stay locked until the AI confirms the certification is real and current. Copilot checks it first. If Copilot fails, Gemini checks it with Google Search and lists the sources it found. It then fills in the official name and draft descriptions for you to review. If the AI can't settle the question (all providers failed, it's unsure, or it found nothing without web search), you can choose **Enter details manually**; the entry is marked **Unverified**. |
 | **Details page**           | `/certifications/:id` shows the title, full description, and who the certification is intended for.                                                                      |
 | **Accounts**              | Sign in or create an email/password account from the header. User records and hashed passwords are stored in SQLite on the server.                                        |
-| **Study plan (Gen AI)**    | You enter your experience level, the weeks you have, hours per week, and optional notes. The server returns a structured week-by-week plan with resources and exam tips. |
+| **Study plan (Gen AI)**    | You enter your experience level, weeks, hours per week, and optional notes. The plan includes exam tips and clickable learning links for supported vendors. For other vendors, optionally add a public HTTPS learning resource in the study-plan form. |
 | **Theme**                  | Purple-centric design tokens with light and dark modes (System → Light → Dark toggle in the header).                                                                     |
 
 ## Architecture

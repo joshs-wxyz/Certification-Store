@@ -7,6 +7,7 @@ export interface StudyPlanPreferences {
   weeks: number;
   hoursPerWeek: number;
   focusNotes?: string;
+  learningUrl?: string;
 }
 
 export type ResourceType =
@@ -32,7 +33,7 @@ export interface StudyPlan {
   hoursPerWeek: number;
   prerequisites: string[];
   weeks: StudyPlanWeek[];
-  resources: { title: string; type: ResourceType; note: string }[];
+  resources: { title: string; type: ResourceType; note: string; url?: string }[];
   examTips: string[];
 }
 

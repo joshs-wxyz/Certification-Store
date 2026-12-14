@@ -31,6 +31,12 @@ export const StudyPlanRequestSchema = z.object({
     weeks: z.number().int().min(1).max(26),
     hoursPerWeek: z.number().int().min(1).max(40),
     focusNotes: z.string().max(1000).optional(),
+    learningUrl: z.string().trim().max(2048)
+      .pipe(z.url({ protocol: /^https$/, hostname: z.regexes.domain, normalize: true }))
+      .refine((value) => {
+        const url = new URL(value);
+        return !url.username && !url.password;
+      }, 'Use an HTTPS URL without embedded credentials.').optional(),
   }),
 });
 export type StudyPlanRequest = z.infer<typeof StudyPlanRequestSchema>;
@@ -60,11 +66,13 @@ export const StudyPlanSchema = z.object({
       title: z.string(),
       type: z.enum(['official-docs', 'course', 'book', 'practice-exam', 'hands-on-lab', 'community', 'other']),
       note: z.string(),
+      resourceId: z.string().describe('Exact candidate ID, or an empty string when no candidate applies. Never a URL.'),
     }),
   ),
   examTips: z.array(z.string()),
 });
 export type StudyPlan = z.infer<typeof StudyPlanSchema>;
+export type StudyPlanResource = Omit<StudyPlan['resources'][number], 'resourceId'> & { url?: string };
 
 /** Payload for checking that a certification exists before it can be added to the catalog. */
 export const CertificationValidationRequestSchema = z.object({
@@ -123,7 +131,7 @@ export interface CertificationValidationResponse {
 }
 
 export interface StudyPlanResponse {
-  plan: StudyPlan;
+  plan: Omit<StudyPlan, 'resources'> & { resources: StudyPlanResource[] };
   provider: ProviderName;
   model: string | null;
   /** Present when the primary provider failed and the fallback produced the plan. */

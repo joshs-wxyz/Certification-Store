@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildHealthDiagnostics } from './app.js';
+import { buildUserPrompt } from './prompt.js';
+import { StudyPlanSchema, type StudyPlanRequest } from './schema.js';
 import {
   postJson,
   samplePlan,
@@ -83,15 +85,30 @@ describe('GET /api/health', () => {
 });
 
 describe('POST /api/study-plan', () => {
+  it('exports a Copilot-compatible resource schema with a required ID', () => {
+    expect(StudyPlanSchema.toJSONSchema()).toHaveProperty('properties.resources.items', expect.objectContaining({
+      required: ['title', 'type', 'note', 'resourceId'],
+    }));
+  });
+
   it('returns the primary provider plan', async () => {
-    const copilot = stubProvider('github-copilot', {});
+    const plan = samplePlan();
+    plan.resources[0].resourceId = 'vendor-training';
+    const copilot = stubProvider('github-copilot', { plan });
     const gemini = stubProvider('gemini', {});
     const url = await start({ providers: [copilot, gemini] });
 
     const res = await postJson(`${url}/api/study-plan`, validRequest());
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body).toMatchObject({ plan: samplePlan(), provider: 'github-copilot', model: 'github-copilot-test-model' });
+    expect(body).toMatchObject({ provider: 'github-copilot', model: 'github-copilot-test-model' });
+    expect(body.plan).toEqual({
+      ...plan,
+      resources: [{
+        title: 'Microsoft Learn Training', type: 'official-docs', note: 'Start here.',
+        url: 'https://learn.microsoft.com/en-us/training/',
+      }],
+    });
     expect(body.fallbackReason).toBeUndefined();
     expect(Number.isNaN(Date.parse(body.generatedAt))).toBe(false);
     expect(copilot.calls).toEqual([validRequest()]);
@@ -109,6 +126,25 @@ describe('POST /api/study-plan', () => {
     expect(body.provider).toBe('gemini');
     expect(body.model).toBe('gemini-test-model');
     expect(body.fallbackReason).toBe('github-copilot: copilot down');
+    expect(body.plan.resources[0].url).toBe('https://learn.microsoft.com/en-us/training/');
+  });
+
+  it('uses the supplied link for an unsupported vendor without linking unknown IDs', async () => {
+    const request = validRequest();
+    request.certification.vendor = 'Example issuer';
+    request.preferences.learningUrl = 'https://example.org/study';
+    const prompt = buildUserPrompt(request);
+    expect(prompt).toContain('"id":"provided-resource"');
+    expect(prompt).not.toContain(request.preferences.learningUrl);
+
+    const plan = samplePlan();
+    plan.resources[0].resourceId = 'vendor-training';
+    const url = await start({ providers: [stubProvider('github-copilot', { plan })] });
+    const res = await postJson(`${url}/api/study-plan`, request);
+    expect(res.status).toBe(200);
+    const { plan: result } = await res.json();
+    expect(result.resources[0].url).toBe(request.preferences.learningUrl);
+    expect(result.resources[1]).toEqual({ title: 'Official docs', type: 'official-docs', note: 'Start here.' });
   });
 
   it('returns 502 with every failure when all providers fail', async () => {
@@ -141,6 +177,8 @@ describe('POST /api/study-plan', () => {
     ['fractional weeks', (r: any) => (r.preferences.weeks = 1.5)],
     ['unknown experienceLevel', (r: any) => (r.preferences.experienceLevel = 'expert')],
     ['too many intendedFor entries', (r: any) => (r.certification.intendedFor = Array(21).fill('x'))],
+    ['non-HTTPS learning URL', (r: StudyPlanRequest) => (r.preferences.learningUrl = 'http://example.org/study')],
+    ['learning URL with credentials', (r: StudyPlanRequest) => (r.preferences.learningUrl = 'https://user@example.org/study')],
   ])('returns 400 for an invalid request: %s', async (_label, mutate) => {
     const provider = stubProvider('github-copilot', {});
     const url = await start({ providers: [provider] });
