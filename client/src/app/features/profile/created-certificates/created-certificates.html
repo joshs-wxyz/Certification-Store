@@ -1,21 +1,67 @@
 <h2>Created Certificates</h2>
 
-@for (cert of certifications(); track cert.id) {
-  <div class="panel">
-    <a [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
+<app-confirm-dialog
+  #confirmDelete
+  title="Delete this certificate?"
+  [message]="deleteMessage()"
+  confirmLabel="Delete certificate"
+  (confirmed)="deleteSelected()"
+  (cancelled)="cancelDelete()"
+/>
 
-    @if (confirmingId() === cert.id) {
-      <p>Delete this certification permanently?</p>
-      <button class="btn btn--danger btn--sm" type="button" disabled>Delete</button>
-      <button class="btn btn--sm" type="button" (click)="confirmingId.set(null)">Cancel</button>
-    } @else {
-      <button class="btn btn--ghost btn--sm" type="button" (click)="confirmingId.set(cert.id)">
-        Delete
-      </button>
+@if (store.accountError()) {
+  <div class="alert alert--error" role="alert">
+    <span>{{ store.accountError() }}</span>
+    <button class="btn btn--ghost btn--sm" type="button" (click)="store.reloadAccountCatalog()">
+      Retry
+    </button>
+  </div>
+} @else if (store.loading()) {
+  <p class="muted" role="status">Loading created certificates…</p>
+} @else {
+  <ul class="created-grid" role="list">
+    @for (cert of certifications(); track cert.id) {
+      <li>
+        <article class="created-card">
+          <div class="created-card__meta">
+            <span class="created-card__chips">
+              <span class="chip">{{ cert.level }}</span>
+              @if (cert.unverified) {
+                <span class="chip chip--warning" title="Added manually; not verified by AI">Unverified</span>
+              }
+            </span>
+            <span class="created-card__vendor">{{ cert.vendor }}</span>
+          </div>
+
+          <h3 class="created-card__title">
+            <a class="created-card__link" [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
+          </h3>
+          <p class="created-card__desc">{{ cert.shortDescription }}</p>
+
+          <div class="created-card__footer">
+            <span class="created-card__cta" aria-hidden="true">View details →</span>
+            @if (store.signedIn()) {
+              <button
+                type="button"
+                class="btn btn--ghost btn--sm created-card__delete"
+                [attr.aria-label]="'Delete ' + cert.title"
+                title="Delete certificate"
+                [disabled]="deleting()"
+                (click)="requestDelete(cert)"
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                  stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M3 6h18m-2 0-.9 14H5.9L5 6m4 0V4h6v2m-5 4v6m4-6v6" />
+                </svg>
+              </button>
+            }
+          </div>
+        </article>
+      </li>
+    } @empty {
+      <li class="panel created-empty">
+        <p class="muted">Created certificates will appear here.</p>
+      </li>
     }
-  </div>
-} @empty {
-  <div class="panel">
-    <p class="muted">Created certificates will appear here.</p>
-  </div>
+  </ul>
 }
