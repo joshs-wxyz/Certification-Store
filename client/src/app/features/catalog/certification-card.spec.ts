@@ -46,3 +46,30 @@ describe('CertificationCard unverified badge', () => {
     expect(fixture.nativeElement.querySelector('.chip--warning')).toBeNull();
   });
 });
+
+describe('CertificationCard tracker status', () => {
+  async function render(status?: 'in_progress' | 'passed' | 'failed') {
+    TestBed.configureTestingModule({ imports: [CertificationCard], providers: [provideRouter([])] });
+    const fixture = TestBed.createComponent(CertificationCard);
+    fixture.componentRef.setInput('certification', certification);
+    if (status) fixture.componentRef.setInput('status', status);
+    await fixture.whenStable();
+    return fixture.nativeElement as HTMLElement;
+  }
+
+  it('shows no status when the user does not track the certification', async () => {
+    const el = await render();
+    expect(el.textContent).not.toContain('Your status');
+  });
+
+  it.each([
+    ['passed', 'chip--success', 'Passed'],
+    ['failed', 'chip--error', 'Failed'],
+    ['in_progress', 'chip--neutral', 'In progress'],
+  ] as const)('shows the %s status as a labelled chip', async (status, chipClass, label) => {
+    const el = await render(status);
+    const chip = el.querySelector(`.${chipClass}`)!;
+    expect(chip.classList).toContain('chip');
+    expect(chip.textContent?.replace(/\s+/g, ' ').trim()).toBe(`Your status: ${label}`);
+  });
+});

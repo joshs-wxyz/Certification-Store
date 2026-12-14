@@ -3,6 +3,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { NewCertification } from '../../core/models/certification';
 import { CertificationStore } from '../../core/services/certification.store';
+import { TrackerStore } from '../../core/services/tracker.store';
 import { CertificationCard } from './certification-card';
 import { CertificationForm } from './certification-form';
 
@@ -15,6 +16,8 @@ import { CertificationForm } from './certification-form';
 })
 export class CatalogPage {
   protected readonly store = inject(CertificationStore);
+  /** Only used for the status chip on cards the signed-in user has saved. */
+  protected readonly trackers = inject(TrackerStore);
   protected readonly searchControl = inject(NonNullableFormBuilder).control('');
   private readonly searchText = toSignal(this.searchControl.valueChanges, { initialValue: '' });
   protected readonly searchQuery = computed(() => this.searchText().trim().toLowerCase());
@@ -28,19 +31,28 @@ export class CatalogPage {
   });
   protected readonly showForm = signal(false);
   protected readonly announcement = signal('');
-  protected readonly savingIds = signal<ReadonlySet<string>>(new Set());
+  protected readonly addError = signal('');
+
+  protected openForm(): void {
+    this.addError.set('');
+    this.showForm.set(true);
+  }
+
+  protected closeForm(): void {
+    this.addError.set('');
+    this.showForm.set(false);
+  }
 
   protected onAdd(input: NewCertification): void {
+    this.addError.set('');
     this.store
       .add(input)
       .then((created) => {
         this.showForm.set(false);
-        this.announcement.set(`Added ${created.title}.`);
+        this.announcement.set(`Added ${created.title} to the shared catalog.`);
       })
-      .catch(() => {});
-  }
-
-  protected reloadAccountCatalog(): void {
-    this.store.reloadAccountCatalog();
+      .catch((error: unknown) => {
+        this.addError.set(error instanceof Error ? error.message : 'Could not add the certification.');
+      });
   }
 }

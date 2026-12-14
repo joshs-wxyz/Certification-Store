@@ -319,125 +319,250 @@ describe('account authentication', () => {
   });
 });
 
-describe('account certification catalogs', () => {
-  const firstCertification = {
-    id: 'aws-associate-1',
+describe('shared catalog and personal trackers', () => {
+  const newCertification = {
     title: 'AWS Associate',
     vendor: 'AWS',
     level: 'Associate',
     shortDescription: 'Cloud architecture',
     description: 'Design cloud solutions.',
     intendedFor: ['Cloud engineers'],
-    createdAt: '2026-10-10T12:00:00.000Z',
   };
 
-  it('stores certifications under the authenticated account and isolates other accounts', async () => {
-    const url = await start({ providers: [] });
-    const first = await postJson(`${url}/api/auth/register`, {
-      name: 'Jordan',
-      email: 'jordan@example.com',
+  async function register(url: string, name: string) {
+    const response = await postJson(`${url}/api/auth/register`, {
+      name,
+      email: `${name.toLowerCase()}@example.com`,
       password: 'a-secure-password',
     });
-    const firstCookie = first.headers.get('set-cookie')!;
+    expect(response.status).toBe(201);
+    return response.headers.get('set-cookie')!;
+  }
 
-    const saved = await postJson(`${url}/api/certifications`, firstCertification);
-    // Account writes require the session cookie.
-    const savedWithSession = await fetch(`${url}/api/certifications`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: firstCookie },
-      body: JSON.stringify(firstCertification),
+  function send(url: string, method: string, path: string, cookie?: string, body?: unknown) {
+    return fetch(`${url}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    expect(saved.status).toBe(401);
-    await saved.json();
-    expect(savedWithSession.status).toBe(201);
-    expect(await savedWithSession.json()).toEqual({ certification: firstCertification });
+  }
 
-    const firstCatalog = await fetch(`${url}/api/certifications`, { headers: { cookie: firstCookie } });
-    expect((await firstCatalog.json()).certifications).toEqual([firstCertification]);
+  async function addToCatalog(url: string, cookie: string, body: unknown = newCertification) {
+    const response = await send(url, 'POST', '/api/catalog', cookie, body);
+    expect(response.status).toBe(201);
+    return (await response.json()).certification as { id: string } & Record<string, unknown>;
+  }
 
-    const second = await postJson(`${url}/api/auth/register`, {
-      name: 'Casey',
-      email: 'casey@example.com',
-      password: 'another-secure-password',
-    });
-    const secondCookie = second.headers.get('set-cookie')!;
-    const secondCatalog = await fetch(`${url}/api/certifications`, { headers: { cookie: secondCookie } });
-    expect((await secondCatalog.json()).certifications).toEqual([]);
+  async function listCatalog(url: string, cookie?: string) {
+    const response = await send(url, 'GET', '/api/catalog', cookie);
+    expect(response.status).toBe(200);
+    return (await response.json()).certifications as Array<Record<string, unknown>>;
+  }
 
-    const deleteWithOtherAccount = await fetch(`${url}/api/certifications/${firstCertification.id}`, {
-      method: 'DELETE',
-      headers: { cookie: secondCookie },
-    });
-    expect(deleteWithOtherAccount.status).toBe(204);
-    const firstCatalogAfter = await fetch(`${url}/api/certifications`, { headers: { cookie: firstCookie } });
-    expect((await firstCatalogAfter.json()).certifications).toEqual([firstCertification]);
+  it('lets guests browse the catalog but not change it or track anything', async () => {
+    const url = await start({ providers: [] });
+    const cookie = await register(url, 'Jordan');
+    const added = await addToCatalog(url, cookie);
 
-    const deleteWithOwner = await fetch(`${url}/api/certifications/${firstCertification.id}`, {
-      method: 'DELETE',
-      headers: { cookie: firstCookie },
-    });
-    expect(deleteWithOwner.status).toBe(204);
-    const emptyCatalog = await fetch(`${url}/api/certifications`, { headers: { cookie: firstCookie } });
-    expect((await emptyCatalog.json()).certifications).toEqual([]);
+    const browse = await listCatalog(url);
+    expect(browse).toEqual([added]);
+
+    // Guests can read a single entry too.
+    const single = await send(url, 'GET', `/api/catalog/${added.id}`);
+    expect(single.status).toBe(200);
+    expect((await single.json()).certification).toEqual({ ...added, trackerCount: 0 });
+
+    const guestCalls = [
+      send(url, 'POST', '/api/catalog', undefined, newCertification),
+      send(url, 'DELETE', `/api/catalog/${added.id}`),
+      send(url, 'GET', '/api/trackers'),
+      send(url, 'PUT', `/api/trackers/${added.id}`, undefined, { status: 'passed' }),
+      send(url, 'DELETE', `/api/trackers/${added.id}`),
+    ];
+    for (const response of await Promise.all(guestCalls)) {
+      expect(response.status).toBe(401);
+      expect((await response.json()).error).toMatch(/^Sign in/);
+    }
+    expect(await listCatalog(url)).toHaveLength(1);
   });
 
-  it('refuses to delete a certification without a signed-in session', async () => {
+  it('generates the id and timestamp on the server and ignores client-sent ones', async () => {
     const url = await start({ providers: [] });
-    const registration = await postJson(`${url}/api/auth/register`, {
-      name: 'Jordan',
-      email: 'jordan@example.com',
-      password: 'a-secure-password',
-    });
-    const cookie = registration.headers.get('set-cookie')!;
-    await fetch(`${url}/api/certifications`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify(firstCertification),
-    });
+    const cookie = await register(url, 'Jordan');
 
-    const anonymous = await fetch(`${url}/api/certifications/${firstCertification.id}`, { method: 'DELETE' });
-    expect(anonymous.status).toBe(401);
-    expect(await anonymous.json()).toEqual({ error: 'Sign in to remove certifications from your account.' });
+    const added = await addToCatalog(url, cookie, {
+      ...newCertification,
+      id: 'client-chosen-id',
+      createdAt: '2000-01-01T00:00:00.000Z',
+      trackerCount: 99,
+    });
+    expect(added.id).toMatch(/^aws-associate-[0-9a-f]{6}$/);
+    expect(added.createdAt).not.toBe('2000-01-01T00:00:00.000Z');
+    expect(added).toEqual({ ...newCertification, id: added.id, createdAt: added.createdAt });
+  });
 
-    const catalog = await fetch(`${url}/api/certifications`, { headers: { cookie } });
-    expect((await catalog.json()).certifications).toEqual([firstCertification]);
+  it('returns one entry with how many users track it', async () => {
+    const url = await start({ providers: [] });
+    const jordan = await register(url, 'Jordan');
+    const casey = await register(url, 'Casey');
+    const added = await addToCatalog(url, jordan);
+    const trackerCount = async () =>
+      (await (await send(url, 'GET', `/api/catalog/${added.id}`)).json()).certification.trackerCount;
+
+    expect(await trackerCount()).toBe(0);
+    await send(url, 'PUT', `/api/trackers/${added.id}`, jordan, { status: 'in_progress' });
+    await send(url, 'PUT', `/api/trackers/${added.id}`, casey, { status: 'failed' });
+    // Changing a status doesn't add a second tracker.
+    await send(url, 'PUT', `/api/trackers/${added.id}`, casey, { status: 'passed' });
+    expect(await trackerCount()).toBe(2);
+
+    const missing = await send(url, 'GET', '/api/catalog/no-such-cert');
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'Certification not found.' });
+  });
+
+  it('rejects a duplicate title and vendor regardless of case', async () => {
+    const url = await start({ providers: [] });
+    const cookie = await register(url, 'Jordan');
+    await addToCatalog(url, cookie);
+
+    const duplicate = await send(url, 'POST', '/api/catalog', cookie, {
+      ...newCertification,
+      title: '  aws ASSOCIATE ',
+      vendor: 'aws',
+    });
+    expect(duplicate.status).toBe(409);
+    expect(await duplicate.json()).toEqual({ error: 'This certification is already in the catalog.' });
+    expect(await listCatalog(url)).toHaveLength(1);
+
+    // Same title from another vendor is a different certification.
+    await addToCatalog(url, cookie, { ...newCertification, vendor: 'Other vendor' });
+    expect(await listCatalog(url)).toHaveLength(2);
   });
 
   it('keeps the unverified flag on manually added certifications', async () => {
     const url = await start({ providers: [] });
-    const registration = await postJson(`${url}/api/auth/register`, {
-      name: 'Jordan',
-      email: 'jordan@example.com',
-      password: 'a-secure-password',
-    });
-    const cookie = registration.headers.get('set-cookie')!;
-    const manual = { ...firstCertification, id: 'manual-1', unverified: true };
-    const saved = await fetch(`${url}/api/certifications`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie },
-      body: JSON.stringify(manual),
-    });
-    expect(saved.status).toBe(201);
-
-    const catalog = await fetch(`${url}/api/certifications`, { headers: { cookie } });
-    expect((await catalog.json()).certifications).toEqual([manual]);
+    const cookie = await register(url, 'Jordan');
+    const added = await addToCatalog(url, cookie, { ...newCertification, unverified: true });
+    expect(added.unverified).toBe(true);
+    expect((await listCatalog(url))[0].unverified).toBe(true);
   });
 
   it('rejects invalid certification data', async () => {
     const url = await start({ providers: [] });
-    const registration = await postJson(`${url}/api/auth/register`, {
-      name: 'Jordan',
-      email: 'jordan@example.com',
-      password: 'a-secure-password',
-    });
-    const response = await fetch(`${url}/api/certifications`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: registration.headers.get('set-cookie')! },
-      body: JSON.stringify({ ...firstCertification, level: 'Unspecified' }),
-    });
+    const cookie = await register(url, 'Jordan');
+    const response = await send(url, 'POST', '/api/catalog', cookie, { ...newCertification, level: 'Unspecified' });
     expect(response.status).toBe(400);
     expect((await response.json()).error).toBe('Invalid certification.');
+    expect(await listCatalog(url)).toEqual([]);
   });
+
+  it('lets any signed-in user delete any entry, for everyone', async () => {
+    const url = await start({ providers: [] });
+    const jordan = await register(url, 'Jordan');
+    const casey = await register(url, 'Casey');
+    const added = await addToCatalog(url, jordan);
+
+    // Casey didn't add it, and can still delete it.
+    expect((await send(url, 'DELETE', `/api/catalog/${added.id}`, casey)).status).toBe(204);
+    expect(await listCatalog(url, jordan)).toEqual([]);
+    expect(await listCatalog(url)).toEqual([]);
+    expect((await send(url, 'GET', `/api/catalog/${added.id}`)).status).toBe(404);
+
+    const missing = await send(url, 'DELETE', `/api/catalog/${added.id}`, casey);
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toEqual({ error: 'Certification not found.' });
+  });
+
+  it('lists only the ids of entries the signed-in user added', async () => {
+    const url = await start({ providers: [] });
+    const jordan = await register(url, 'Jordan');
+    const casey = await register(url, 'Casey');
+    const mine = await addToCatalog(url, jordan);
+    const theirs = await addToCatalog(url, casey, { ...newCertification, vendor: 'Other vendor' });
+    const createdIds = async (cookie?: string) => send(url, 'GET', '/api/my/created-certifications', cookie);
+
+    expect(await (await createdIds(jordan)).json()).toEqual({ ids: [mine.id] });
+    expect(await (await createdIds(casey)).json()).toEqual({ ids: [theirs.id] });
+
+    const guest = await createdIds();
+    expect(guest.status).toBe(401);
+    expect((await guest.json()).error).toMatch(/^Sign in/);
+
+    // A deleted entry drops out of its creator's list, whoever deleted it.
+    await send(url, 'DELETE', `/api/catalog/${mine.id}`, casey);
+    expect(await (await createdIds(jordan)).json()).toEqual({ ids: [] });
+  });
+
+  it('removes every user’s tracker when an entry is deleted, and leaves other entries alone', async () => {
+    const url = await start({ providers: [] });
+    const jordan = await register(url, 'Jordan');
+    const casey = await register(url, 'Casey');
+    const riley = await register(url, 'Riley');
+    const doomed = await addToCatalog(url, jordan);
+    const kept = await addToCatalog(url, jordan, { ...newCertification, title: 'Kept certification' });
+
+    await send(url, 'PUT', `/api/trackers/${doomed.id}`, jordan, { status: 'passed' });
+    await send(url, 'PUT', `/api/trackers/${doomed.id}`, casey, { status: 'failed' });
+    await send(url, 'PUT', `/api/trackers/${kept.id}`, casey, { status: 'in_progress' });
+
+    // Riley tracks nothing and deletes an entry two other people track.
+    expect((await send(url, 'DELETE', `/api/catalog/${doomed.id}`, riley)).status).toBe(204);
+
+    const trackersOf = async (cookie: string) => (await (await send(url, 'GET', '/api/trackers', cookie)).json()).trackers;
+    expect(await trackersOf(jordan)).toEqual([]);
+    expect(await trackersOf(casey)).toEqual([expect.objectContaining({ certificationId: kept.id, status: 'in_progress' })]);
+    expect(await listCatalog(url)).toEqual([kept]);
+  });
+
+  it('keeps each user’s trackers separate and updates status in place', async () => {
+    const url = await start({ providers: [] });
+    const jordan = await register(url, 'Jordan');
+    const casey = await register(url, 'Casey');
+    const added = await addToCatalog(url, jordan);
+    const path = `/api/trackers/${added.id}`;
+
+    const created = await send(url, 'PUT', path, casey, { status: 'in_progress' });
+    expect(created.status).toBe(200);
+    const { tracker } = await created.json();
+    expect(tracker).toEqual({
+      certificationId: added.id,
+      status: 'in_progress',
+      createdAt: expect.any(String),
+      updatedAt: tracker.createdAt,
+    });
+
+    const updated = await send(url, 'PUT', path, casey, { status: 'passed' });
+    const updatedTracker = (await updated.json()).tracker;
+    expect(updatedTracker).toMatchObject({ certificationId: added.id, status: 'passed', createdAt: tracker.createdAt });
+    expect(updatedTracker.updatedAt >= tracker.updatedAt).toBe(true);
+
+    expect((await (await send(url, 'GET', '/api/trackers', casey)).json()).trackers).toEqual([updatedTracker]);
+    expect((await (await send(url, 'GET', '/api/trackers', jordan)).json()).trackers).toEqual([]);
+
+    // Jordan can't remove Casey's tracker: it isn't Jordan's.
+    expect((await send(url, 'DELETE', path, jordan)).status).toBe(404);
+    expect((await send(url, 'DELETE', path, casey)).status).toBe(204);
+    const again = await send(url, 'DELETE', path, casey);
+    expect(again.status).toBe(404);
+    expect(await again.json()).toEqual({ error: 'You aren’t tracking this certification.' });
+  });
+
+  it('rejects trackers for unknown certifications and invalid statuses', async () => {
+    const url = await start({ providers: [] });
+    const cookie = await register(url, 'Jordan');
+    const added = await addToCatalog(url, cookie);
+
+    const unknown = await send(url, 'PUT', '/api/trackers/no-such-cert', cookie, { status: 'passed' });
+    expect(unknown.status).toBe(404);
+    expect(await unknown.json()).toEqual({ error: 'Certification not found.' });
+
+    const badStatus = await send(url, 'PUT', `/api/trackers/${added.id}`, cookie, { status: 'scheduled' });
+    expect(badStatus.status).toBe(400);
+    expect((await badStatus.json()).error).toBe('Invalid tracker update.');
+    expect((await (await send(url, 'GET', '/api/trackers', cookie)).json()).trackers).toEqual([]);
+  });
+
 });
 
 describe('POST /api/certifications/validate', () => {

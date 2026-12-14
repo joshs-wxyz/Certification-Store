@@ -15,11 +15,13 @@ Certification-Store/
 
 | Area                       | What it does                                                                                                                                                             |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Catalog (landing page)** | Starts empty, then loads saved certifications from browser storage for guests or SQLite for signed-in accounts.                                                         |
+| **Catalog (landing page)** | One shared catalog for everyone, stored in SQLite. Guests can browse it. In development an empty catalog is seeded with 3 well-known certifications. |
 | **Search**                 | Filters the catalog by certification title or short description.                                                                                                         |
-| **Add / delete**           | "+ Add certification" opens an inline form. Guests save changes to browser `localStorage`; signed-in users save changes to their account in SQLite.                       |
+| **Add / delete**           | Signed-in users add to the shared catalog with "+ Add to the shared catalog" (an inline form). Duplicates (same title and provider) are refused. Any signed-in user can delete any entry from its details page, or their own entries from the profile's Created Certificates tab. That removes it for everyone, including everyone's saved status for it; the confirmation says how many people saved it. |
+| **Saved certificates**     | On a details page, signed-in users choose **Save this certification**, then set their status: In progress, Passed or Failed. Saved certificates are private to each account. |
+| **Profile**                | `/profile` has two tabs: **Saved Certificates** (with your status) and **Created Certificates** (the entries you added). Opening a certification from a tab and pressing Back returns to that tab. |
 | **Validity check (Gen AI)** | In the add form, enter the certification name and provider, then click **Check certification validity**. The other fields stay locked until the AI confirms the certification is real and current. Copilot checks it first. If Copilot fails, Gemini checks it with Google Search and lists the sources it found. It then fills in the official name and draft descriptions for you to review. If the AI can't settle the question (all providers failed, it's unsure, or it found nothing without web search), you can choose **Enter details manually**; the entry is marked **Unverified**. |
-| **Details page**           | `/certifications/:id` shows the title, full description, and who the certification is intended for.                                                                      |
+| **Details page**           | `/certifications/:id` shows the title, full description, who the certification is intended for, and your saved status.                                                   |
 | **Accounts**              | Sign in or create an email/password account from the header. User records and hashed passwords are stored in SQLite on the server.                                        |
 | **Study plan (Gen AI)**    | You enter your experience level, weeks, hours per week, and optional notes. The plan includes exam tips and clickable learning links for supported vendors. For other vendors, optionally add a public HTTPS learning resource in the study-plan form. |
 | **Theme**                  | Purple-centric design tokens with light and dark modes (System → Light → Dark toggle in the header).                                                                     |
@@ -34,15 +36,16 @@ Browser (Angular) ──POST /api/study-plan──▶ Express BFF ──▶ 1) G
 Browser (Angular) ──POST /api/auth/{register,login}──▶ Express BFF ──▶ SQLite (users and sessions)
         ▲                           HttpOnly session cookie ◀───────────┘
 
-Guest catalog ──▶ browser localStorage
-Signed-in catalog ──▶ authenticated /api/certifications ──▶ SQLite rows scoped to user id
+Shared catalog ──▶ GET /api/catalog (anyone), POST/DELETE (signed in) ──▶ SQLite catalog_certifications
+Saved certificates ──▶ /api/trackers (signed in) ──▶ SQLite certification_trackers scoped to user id
+Created certificates ──▶ GET /api/my/created-certifications (signed in) ──▶ ids where created_by = user id
 
 Add form ──POST /api/certifications/validate (signed in)──▶ 1) Copilot SDK  2) Gemini ← fallback ──▶ verdict + drafts
 ```
 
 - **API keys stay on the server.** They are read from `server/.env` and never sent to the browser. In development the Angular dev server proxies `/api` to `http://localhost:3000` (`client/proxy.conf.json`).
 - **Account data stays on the server.** SQLite stores user profiles, scrypt password hashes, and hashed session tokens in `server/data/users.sqlite`. Sessions are issued as HttpOnly, SameSite=Lax cookies and use the Secure flag outside development.
-- **Catalog data is scoped by sign-in state.** Guests use `localStorage`; signed-in accounts read and write only their own SQLite catalog. Guest and account catalogs are kept separate rather than automatically merged.
+- **One shared catalog, private saved certificates.** Every visitor sees the same catalog. A saved certificate (a "tracker" in the code and API) links one account to one catalog entry and holds that user's status; other users never see it. The server generates catalog ids and timestamps.
 - **Provider chain:** `StudyPlanService` tries Copilot first. If Copilot throws for any reason (auth, timeout, invalid output), the service logs the reason and retries with Gemini. The response says which provider produced the plan, and the UI shows a notice when the fallback was used. If both fail, the server returns `502` with the reason from each provider. Each failure is labelled as **API level**, meaning the service couldn't be used (credentials, quota, timeout, outage), or **result level**, meaning the model answered but the answer was unusable (blocked, cut off, wrong format, or invented details). Each failure also comes with a plain-language message. The UI shows the label and message for every provider.
 - **The same schema for both providers:** one Zod schema (`server/src/schema.ts`) validates the output of both.
   - Copilot: `session.sendAndWait({ prompt }, StudyPlanSchema, timeout)` returns a parsed, typed object. The session runs with **no tools** enabled (`tools.availableTools: []`), so it is pure text generation with no shell, file, or web access.
@@ -97,9 +100,8 @@ npm run dev                             # API on :3000, app on http://localhost:
 
 - **Copilot SDK package:** `@github/copilot-sdk` is deprecated on npm in favor of **`@microsoft/copilot-sdk` v2**, so this draft uses v2.
 - **npm quirk:** in `client/`, npm 10.9 crashes on a peer-dependency bug (`Cannot read properties of null (reading 'edgesOut')`). `client/.npmrc` sets `legacy-peer-deps=true` to work around it.
-- **Guest catalog persistence** is per-browser (`localStorage`). Signed-in account catalogs are saved in SQLite and scoped to their user id.
-- **The validity check is enforced only in the browser.** `POST /api/certifications` does not check for a validation, so a direct API call can still save an unchecked entry. Copilot checks first and uses only what its model already knows, with no web search, so a very new certification can come back as `uncertain`. Gemini, with Google Search, runs only if Copilot fails. The user can then add it manually, and it's marked **Unverified**.
-- **No roles or company SSO yet.** Adding and deleting need a signed-in account (deletes ask for confirmation), but anyone can register, and each account only manages its own catalog. Company SSO and an admin role are the natural next step.
+- **The validity check is enforced only in the browser.** `POST /api/catalog` does not check for a validation, so a direct API call can still save an unchecked entry. Copilot checks first and uses only what its model already knows, with no web search, so a very new certification can come back as `uncertain`. Gemini, with Google Search, runs only if Copilot fails. The user can then add it manually, and it's marked **Unverified**.
+- **No roles or company SSO yet.** Adding and deleting need a signed-in account (deletes ask for confirmation), but anyone can register, add to the shared catalog and delete any entry in it, and there's no moderation or undo. Company SSO and an admin role are the natural next step.
 - **Copilot server-mode hardening:** the draft uses client `mode: "coding-agent"` with tools disabled. For a multi-user deployment, consider `mode: "empty"` with an explicit `runtime.baseDirectory` and a dedicated service token.
 - **Study plans aren't saved.** Regenerating replaces the plan in view. Caching or saving plans per user would need a backend store.
 - The client and server models are duplicated (`client/src/app/core/models/study-plan.ts` and `server/src/schema.ts`). A shared package could remove the duplication later.

@@ -45,6 +45,10 @@ app-certification-form {
   text-align: center;
 }
 
+.catalog-hint {
+  margin: 0 0 var(--cs-space-5);
+}
+
 .catalog-search {
   max-width: 32rem;
   margin-bottom: var(--cs-space-5);

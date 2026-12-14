@@ -1,8 +1,12 @@
-import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Certification } from '../../core/models/certification';
+import { TRACKER_STATUS_CHIP, TRACKER_STATUS_LABELS, TrackerStatus } from '../../core/models/tracker';
 
-/** Catalog panel. The whole card links to the details page (where signed-in users can delete it). */
+/**
+ * Catalog panel. The whole card links to the details page, where signed-in users save it and can
+ * delete it. `status` is the signed-in user's saved status, when they saved it.
+ */
 @Component({
   selector: 'app-certification-card',
   imports: [RouterLink],
@@ -13,6 +17,11 @@ import { Certification } from '../../core/models/certification';
           <span class="chip">{{ certification().level }}</span>
           @if (certification().unverified) {
             <span class="chip chip--warning" title="Added manually; not verified by AI">Unverified</span>
+          }
+          @if (status(); as current) {
+            <span class="chip" [class]="statusClass()">
+              <span class="visually-hidden">Your status: </span>{{ statusLabels[current] }}
+            </span>
           }
         </span>
         <span class="card__vendor">{{ certification().vendor }}</span>
@@ -119,4 +128,10 @@ import { Certification } from '../../core/models/certification';
 })
 export class CertificationCard {
   readonly certification = input.required<Certification>();
+  readonly status = input<TrackerStatus | undefined>(undefined);
+  protected readonly statusLabels = TRACKER_STATUS_LABELS;
+  protected readonly statusClass = computed(() => {
+    const status = this.status();
+    return status ? TRACKER_STATUS_CHIP[status] : '';
+  });
 }

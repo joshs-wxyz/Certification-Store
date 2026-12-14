@@ -217,6 +217,16 @@ textarea.input {
     background: var(--cs-color-warning-subtle);
     color: var(--cs-color-warning-text);
   }
+
+  &--success {
+    background: var(--cs-color-success-subtle);
+    color: var(--cs-color-success-text);
+  }
+
+  &--error {
+    background: var(--cs-color-error-subtle);
+    color: var(--cs-color-error-text);
+  }
 }
 
 /* ---------- Alerts ---------- */

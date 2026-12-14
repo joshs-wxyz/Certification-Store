@@ -1,15 +1,31 @@
 <h2>Saved Certificates</h2>
 
-@for (cert of certifications(); track cert.id) {
-  <article class="panel saved-card">
-    <span class="chip">{{ cert.level }}</span>
-    <h3>
-      <a [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
-    </h3>
-    <p class="muted">{{ cert.shortDescription }}</p>
-  </article>
-} @empty {
-  <div class="panel">
-    <p class="muted">Saved certificates will appear here.</p>
+@if (loadError()) {
+  <div class="alert alert--error saved-alert" role="alert">
+    <span>{{ loadError() }}</span>
+    <button class="btn btn--ghost btn--sm" type="button" (click)="retry()">Retry</button>
   </div>
+} @else if (loading()) {
+  <p class="muted" role="status">Loading saved certificates…</p>
+} @else {
+  @for (item of certifications(); track item.certification.id) {
+    <article class="panel saved-card">
+      <span class="saved-card__chips">
+        <span class="chip">{{ item.certification.level }}</span>
+        <span class="chip" [class]="statusChip[item.status]">
+          <span class="visually-hidden">Your status: </span>{{ statusLabels[item.status] }}
+        </span>
+      </span>
+      <h3>
+        <a [routerLink]="['/certifications', item.certification.id]" [queryParams]="{ from: 'saved' }">
+          {{ item.certification.title }}
+        </a>
+      </h3>
+      <p class="muted">{{ item.certification.shortDescription }}</p>
+    </article>
+  } @empty {
+    <div class="panel">
+      <p class="muted">Saved certificates will appear here.</p>
+    </div>
+  }
 }

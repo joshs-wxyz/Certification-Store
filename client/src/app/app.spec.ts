@@ -6,6 +6,7 @@ import { provideRouter } from '@angular/router';
 import { App } from './app';
 import { Certification } from './core/models/certification';
 import { CertificationStore } from './core/services/certification.store';
+import { TrackerStore } from './core/services/tracker.store';
 import { CatalogPage } from './features/catalog/catalog-page';
 
 describe('App', () => {
@@ -52,9 +53,11 @@ describe('App', () => {
               count: computed(() => state().length),
               signedIn: signal(false),
               loading: signal(false),
-              accountError: signal(''),
+              error: signal(''),
+              reload: () => {},
             },
           },
+          { provide: TrackerStore, useValue: { statusOf: () => undefined } },
         ],
       });
       const fixture = TestBed.createComponent(CatalogPage);
