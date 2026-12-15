@@ -1,6 +1,14 @@
-import { CopilotClient } from '@microsoft/copilot-sdk';
-import { SYSTEM_PROMPT, buildUserPrompt } from '../prompt.js';
-import { StudyPlanSchema, type StudyPlan, type StudyPlanRequest } from '../schema.js';
+import { CopilotClient, type CopilotSession } from '@microsoft/copilot-sdk';
+import { toCopilotResultError } from '../ai-errors.js';
+import { SYSTEM_PROMPT, VALIDATION_SYSTEM_PROMPT, buildUserPrompt, buildValidationPrompt } from '../prompt.js';
+import {
+  CertificationValidationSchema,
+  StudyPlanSchema,
+  type CertificationValidation,
+  type CertificationValidationRequest,
+  type StudyPlan,
+  type StudyPlanRequest,
+} from '../schema.js';
 import type { StudyPlanProvider } from './study-plan-provider.js';
 
 interface CopilotProviderOptions {
@@ -9,6 +17,8 @@ interface CopilotProviderOptions {
   /** Copilot model id; undefined = runtime default. */
   model?: string;
   timeoutMs: number;
+  /** Timeout for certification validity checks (shorter than study plans). */
+  validationTimeoutMs: number;
 }
 
 /**
@@ -43,18 +53,38 @@ export class CopilotStudyPlanProvider implements StudyPlanProvider {
   }
 
   async generate(request: StudyPlanRequest): Promise<StudyPlan> {
+    // sendAndWait with a Zod response schema returns the parsed, validated object.
+    return this.withSession(SYSTEM_PROMPT, (session) =>
+      session.sendAndWait({ prompt: buildUserPrompt(request) }, StudyPlanSchema, this.options.timeoutMs),
+    );
+  }
+
+  async validateCertification(request: CertificationValidationRequest): Promise<CertificationValidation> {
+    return this.withSession(VALIDATION_SYSTEM_PROMPT, (session) =>
+      session.sendAndWait(
+        { prompt: buildValidationPrompt(request) },
+        CertificationValidationSchema,
+        this.options.validationTimeoutMs,
+      ),
+    );
+  }
+
+  /** Runs one request in a fresh, tool-less session and always disconnects it. */
+  private async withSession<T>(systemPrompt: string, send: (session: CopilotSession) => Promise<T>): Promise<T> {
     const client = await this.getClient();
     const session = await client.createSession({
       clientName: 'certification-store',
       model: this.options.model,
-      systemMessage: { mode: 'replace', content: SYSTEM_PROMPT },
+      systemMessage: { mode: 'replace', content: systemPrompt },
       // Pure text generation: expose no tools (no shell, file or web access).
       tools: { availableTools: [] },
     });
 
     try {
-      // sendAndWait with a Zod response schema returns the parsed, validated object.
-      return await session.sendAndWait({ prompt: buildUserPrompt(request) }, StudyPlanSchema, this.options.timeoutMs);
+      return await send(session);
+    } catch (err) {
+      // The SDK throws plain errors for unusable answers; tag those as result-level failures.
+      throw toCopilotResultError(err);
     } finally {
       await session.disconnect().catch(() => undefined);
     }

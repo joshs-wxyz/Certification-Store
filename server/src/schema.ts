@@ -1,14 +1,18 @@
 import { z } from 'zod';
 
+export const CERTIFICATION_LEVELS = ['Foundational', 'Associate', 'Professional', 'Specialty', 'Expert'] as const;
+
 export const CertificationSchema = z.object({
   id: z.string().min(1).max(100),
   title: z.string().trim().min(1).max(200),
   vendor: z.string().max(100),
-  level: z.enum(['Foundational', 'Associate', 'Professional', 'Specialty', 'Expert']),
+  level: z.enum(CERTIFICATION_LEVELS),
   shortDescription: z.string().trim().min(1).max(160),
   description: z.string().trim().min(1).max(4000),
   intendedFor: z.array(z.string().trim().min(1).max(200)).min(1).max(20),
   createdAt: z.iso.datetime(),
+  /** True when the user added it manually because the AI validity check failed or was inconclusive. */
+  unverified: z.boolean().optional(),
 });
 export type Certification = z.infer<typeof CertificationSchema>;
 
@@ -62,7 +66,61 @@ export const StudyPlanSchema = z.object({
 });
 export type StudyPlan = z.infer<typeof StudyPlanSchema>;
 
+/** Payload for checking that a certification exists before it can be added to the catalog. */
+export const CertificationValidationRequestSchema = z.object({
+  title: z.string().trim().min(1).max(200),
+  vendor: z.string().trim().min(1).max(100),
+});
+export type CertificationValidationRequest = z.infer<typeof CertificationValidationRequestSchema>;
+
+export const VALIDATION_VERDICTS = ['valid', 'retired', 'not_found', 'uncertain'] as const;
+
+/**
+ * Shape both providers must return for a validity check. Like StudyPlanSchema it has no
+ * numeric/length constraints (Gemini structured output); lengths are enforced after parsing.
+ * Mirrored by hand in client/src/app/core/models/certification-validation.ts.
+ */
+export const CertificationValidationSchema = z.object({
+  verdict: z
+    .enum(VALIDATION_VERDICTS)
+    .describe('valid = confidently a real, currently offered credential from this issuer; retired = known to be withdrawn; not_found = not a real credential from this issuer; uncertain = not confident either way.'),
+  reason: z.string().describe('One or two sentences explaining the verdict.'),
+  canonicalTitle: z.string().describe('Official certification name when valid, otherwise an empty string.'),
+  canonicalVendor: z.string().describe('Official issuing body name when valid, otherwise an empty string.'),
+  level: z.enum(CERTIFICATION_LEVELS).describe('Closest level for the certification.'),
+  shortDescription: z.string().describe('One sentence for a catalog card when valid, otherwise an empty string.'),
+  description: z.string().describe('One or two paragraphs describing the skills and domains covered when valid, otherwise an empty string.'),
+  intendedFor: z.array(z.string()).describe('Job roles or profiles the certification is intended for; empty when not valid.'),
+  suggestions: z.array(z.string()).describe('Real certification names the user may have meant; empty when valid.'),
+});
+export type CertificationValidation = z.infer<typeof CertificationValidationSchema>;
+
 export type ProviderName = 'github-copilot' | 'gemini';
+
+/** A web page Google Search returned while grounding a check (from grounding metadata, never from model text). */
+export interface ValidationSource {
+  title: string;
+  url: string;
+}
+
+/** How a validity check used live web search. `used` is false for providers without search (Copilot). */
+export interface WebSearchInfo {
+  used: boolean;
+  sources: ValidationSource[];
+}
+
+/** What a provider returns for a validity check: the model's answer plus, when searched, the grounding. */
+export type ProviderValidation = CertificationValidation & { webSearch?: WebSearchInfo };
+
+export interface CertificationValidationResponse {
+  result: CertificationValidation;
+  webSearch: WebSearchInfo;
+  provider: ProviderName;
+  model: string | null;
+  /** Present when the primary provider failed and the fallback answered. */
+  fallbackReason?: string;
+  checkedAt: string;
+}
 
 export interface StudyPlanResponse {
   plan: StudyPlan;

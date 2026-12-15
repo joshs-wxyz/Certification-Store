@@ -12,6 +12,8 @@ export const config = {
   isDev: process.env['NODE_ENV'] !== 'production',
   port: Number(process.env['PORT'] ?? 3000),
   aiTimeoutMs: Number(process.env['AI_TIMEOUT_MS'] ?? 120_000),
+  /** Certification validity checks are short answers, so they time out sooner than study plans. */
+  aiValidationTimeoutMs: Number(process.env['AI_VALIDATION_TIMEOUT_MS'] ?? 30_000),
   copilot: {
     githubToken: emptyToUndefined(process.env['GITHUB_TOKEN']),
     model: emptyToUndefined(process.env['COPILOT_MODEL']),
@@ -21,5 +23,7 @@ export const config = {
     apiKey: emptyToUndefined(process.env['GEMINI_API_KEY']),
     model: emptyToUndefined(process.env['GEMINI_MODEL']) ?? 'gemini-3.5-flash-lite',
     usesVertexAi: process.env['GOOGLE_GENAI_USE_VERTEXAI']?.toLowerCase() === 'true',
+    /** Google Search grounding for certification validity checks. On unless GEMINI_SEARCH_GROUNDING=false. */
+    searchGrounding: process.env['GEMINI_SEARCH_GROUNDING']?.trim().toLowerCase() !== 'false',
   },
 } as const;

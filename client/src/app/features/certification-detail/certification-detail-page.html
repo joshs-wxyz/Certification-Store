@@ -11,9 +11,33 @@
     <div class="detail-header__meta">
       <span class="chip">{{ cert.level }}</span>
       @if (cert.vendor) { <span class="chip chip--accent">{{ cert.vendor }}</span> }
+      @if (cert.unverified) { <span class="chip chip--warning">Unverified</span> }
+      @if (store.signedIn()) {
+        <button
+          type="button"
+          class="btn btn--danger btn--sm detail-header__delete"
+          [disabled]="deleting()"
+          (click)="confirmDelete.open()"
+        >
+          {{ deleting() ? 'Deleting…' : 'Delete certification' }}
+        </button>
+        <app-confirm-dialog
+          #confirmDelete
+          title="Delete this certification?"
+          [message]="'“' + cert.title + '” will be removed from your catalog. This can’t be undone.'"
+          confirmLabel="Delete certification"
+          (confirmed)="delete(cert.id)"
+        />
+      }
     </div>
     <h1>{{ cert.title }}</h1>
     <p class="muted detail-header__lead">{{ cert.shortDescription }}</p>
+    @if (cert.unverified) {
+      <p class="alert alert--warning detail-header__unverified">
+        This certification was added manually because the AI couldn't verify it. Its details, and any study
+        plan built from them, rely on what was entered. Check the provider's official page.
+      </p>
+    }
   </header>
 
   <div class="detail-layout">

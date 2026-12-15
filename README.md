@@ -17,6 +17,7 @@ Certification-Store/
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **Catalog (landing page)** | Starts empty, then loads saved certifications from browser storage for guests or SQLite for signed-in accounts.                                                         |
 | **Add / delete**           | "+ Add certification" opens an inline form. Guests save changes to browser `localStorage`; signed-in users save changes to their account in SQLite.                       |
+| **Validity check (Gen AI)** | In the add form, enter the certification name and provider, then click **Check certification validity**. The other fields stay locked until the AI confirms the certification is real and current. Copilot checks it first. If Copilot fails, Gemini checks it with Google Search and lists the sources it found. It then fills in the official name and draft descriptions for you to review. If the AI can't settle the question (all providers failed, it's unsure, or it found nothing without web search), you can choose **Enter details manually**; the entry is marked **Unverified**. |
 | **Details page**           | `/certifications/:id` shows the title, full description, and who the certification is intended for.                                                                      |
 | **Accounts**              | Sign in or create an email/password account from the header. User records and hashed passwords are stored in SQLite on the server.                                        |
 | **Study plan (Gen AI)**    | You enter your experience level, the weeks you have, hours per week, and optional notes. The server returns a structured week-by-week plan with resources and exam tips. |
@@ -34,12 +35,14 @@ Browser (Angular) ──POST /api/auth/{register,login}──▶ Express BFF ─
 
 Guest catalog ──▶ browser localStorage
 Signed-in catalog ──▶ authenticated /api/certifications ──▶ SQLite rows scoped to user id
+
+Add form ──POST /api/certifications/validate (signed in)──▶ 1) Copilot SDK  2) Gemini ← fallback ──▶ verdict + drafts
 ```
 
 - **API keys stay on the server.** They are read from `server/.env` and never sent to the browser. In development the Angular dev server proxies `/api` to `http://localhost:3000` (`client/proxy.conf.json`).
 - **Account data stays on the server.** SQLite stores user profiles, scrypt password hashes, and hashed session tokens in `server/data/users.sqlite`. Sessions are issued as HttpOnly, SameSite=Lax cookies and use the Secure flag outside development.
 - **Catalog data is scoped by sign-in state.** Guests use `localStorage`; signed-in accounts read and write only their own SQLite catalog. Guest and account catalogs are kept separate rather than automatically merged.
-- **Provider chain:** `StudyPlanService` tries Copilot first. If Copilot throws for any reason (auth, timeout, invalid output), the service logs the reason and retries with Gemini. The response says which provider produced the plan, and the UI shows a notice when the fallback was used. If both fail, the server returns `502` with the reason from each provider.
+- **Provider chain:** `StudyPlanService` tries Copilot first. If Copilot throws for any reason (auth, timeout, invalid output), the service logs the reason and retries with Gemini. The response says which provider produced the plan, and the UI shows a notice when the fallback was used. If both fail, the server returns `502` with the reason from each provider. Each failure is labelled as **API level**, meaning the service couldn't be used (credentials, quota, timeout, outage), or **result level**, meaning the model answered but the answer was unusable (blocked, cut off, wrong format, or invented details). Each failure also comes with a plain-language message. The UI shows the label and message for every provider.
 - **The same schema for both providers:** one Zod schema (`server/src/schema.ts`) validates the output of both.
   - Copilot: `session.sendAndWait({ prompt }, StudyPlanSchema, timeout)` returns a parsed, typed object. The session runs with **no tools** enabled (`tools.availableTools: []`), so it is pure text generation with no shell, file, or web access.
   - Gemini: `ai.models.generateContent()` with `responseMimeType: 'application/json'` and a `responseJsonSchema` generated from the same Zod schema (`z.toJSONSchema`). Gemini enforces only a subset of JSON Schema, so the result is always re-validated with Zod. The default model is `gemini-3.5-flash-lite`. Responses that were blocked or cut short (`blockReason`, or a `finishReason` other than `STOP`) count as failures.
@@ -66,6 +69,8 @@ npm run dev                             # API on :3000, app on http://localhost:
 | `GEMINI_MODEL`                                                               | Defaults to `gemini-3.5-flash-lite`.                                                                                                                                       |
 | `GOOGLE_GENAI_USE_VERTEXAI`, `GOOGLE_CLOUD_PROJECT`, `GOOGLE_CLOUD_LOCATION` | Optional: use Vertex AI (Application Default Credentials) instead of an API key. Leave `GEMINI_API_KEY` empty.                                                             |
 | `AI_TIMEOUT_MS`                                                              | Timeout per provider (default `120000`).                                                                                                                                   |
+| `GEMINI_SEARCH_GROUNDING`                                                    | Google Search grounding for the Gemini certification validity check (default on; set `false` to disable). Grounded requests may be billed separately by Google.          |
+| `AI_VALIDATION_TIMEOUT_MS`                                                   | Timeout per provider for the certification validity check (default `30000`).                                                                                              |
 
 `GET /api/health` reports which credentials are configured. It never returns their values.
 
@@ -92,7 +97,8 @@ npm run dev                             # API on :3000, app on http://localhost:
 - **Copilot SDK package:** `@github/copilot-sdk` is deprecated on npm in favor of **`@microsoft/copilot-sdk` v2**, so this draft uses v2.
 - **npm quirk:** in `client/`, npm 10.9 crashes on a peer-dependency bug (`Cannot read properties of null (reading 'edgesOut')`). `client/.npmrc` sets `legacy-peer-deps=true` to work around it.
 - **Guest catalog persistence** is per-browser (`localStorage`). Signed-in account catalogs are saved in SQLite and scoped to their user id.
-- **No roles or company SSO yet.** Anyone who can access the app can still add or delete entries. Company SSO and an admin role are the natural next step.
+- **The validity check is enforced only in the browser.** `POST /api/certifications` does not check for a validation, so a direct API call can still save an unchecked entry. Copilot checks first and uses only what its model already knows, with no web search, so a very new certification can come back as `uncertain`. Gemini, with Google Search, runs only if Copilot fails. The user can then add it manually, and it's marked **Unverified**.
+- **No roles or company SSO yet.** Adding and deleting need a signed-in account (deletes ask for confirmation), but anyone can register, and each account only manages its own catalog. Company SSO and an admin role are the natural next step.
 - **Copilot server-mode hardening:** the draft uses client `mode: "coding-agent"` with tools disabled. For a multi-user deployment, consider `mode: "empty"` with an explicit `runtime.baseDirectory` and a dedicated service token.
 - **Study plans aren't saved.** Regenerating replaces the plan in view. Caching or saving plans per user would need a backend store.
 - The client and server models are duplicated (`client/src/app/core/models/study-plan.ts` and `server/src/schema.ts`). A shared package could remove the duplication later.

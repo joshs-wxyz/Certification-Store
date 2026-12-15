@@ -49,10 +49,10 @@
     @if (loading()) {
       <p class="alert alert--info">Drafting your plan. This can take up to a minute.</p>
     }
-    @if (error(); as message) {
-      <p class="alert alert--error" role="alert">{{ message }}</p>
-    }
   </div>
+  @if (error(); as err) {
+    <app-ai-error-alert [error]="err" />
+  }
 </section>
 
 @if (result(); as res) {

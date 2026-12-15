@@ -124,6 +124,8 @@
   --cs-color-error-subtle: var(--cs-red-100); --cs-color-on-error: #ffffff;
   --cs-color-info: var(--cs-blue-600);      --cs-color-info-text: var(--cs-blue-700);
   --cs-color-info-subtle: var(--cs-blue-100); --cs-color-on-info: #ffffff;
+  /* Dims the page behind modal dialogs. */
+  --cs-color-backdrop: rgb(var(--cs-shadow-color) / 0.45);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -160,6 +162,7 @@
     --cs-color-error-subtle: var(--cs-red-900); --cs-color-on-error: var(--cs-red-950);
     --cs-color-info: var(--cs-blue-400);      --cs-color-info-text: var(--cs-blue-300);
     --cs-color-info-subtle: var(--cs-blue-900); --cs-color-on-info: var(--cs-blue-950);
+    --cs-color-backdrop: rgb(var(--cs-shadow-color) / 0.7);
   }
 }
 
@@ -196,4 +199,5 @@
   --cs-color-error-subtle: var(--cs-red-900); --cs-color-on-error: var(--cs-red-950);
   --cs-color-info: var(--cs-blue-400);      --cs-color-info-text: var(--cs-blue-300);
   --cs-color-info-subtle: var(--cs-blue-900); --cs-color-on-info: var(--cs-blue-950);
+  --cs-color-backdrop: rgb(var(--cs-shadow-color) / 0.7);
 }

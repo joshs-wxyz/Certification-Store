@@ -1,6 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildHealthDiagnostics } from './app.js';
-import { postJson, samplePlan, startApp, stubProvider, testConfig, validRequest } from './test/helpers.js';
+import {
+  postJson,
+  samplePlan,
+  sampleValidation,
+  startApp,
+  stubProvider,
+  testConfig,
+  validRequest,
+  validValidationRequest,
+} from './test/helpers.js';
+
+const UNREACHABLE = "The AI service couldn't be reached or failed to start.";
 
 type Running = Awaited<ReturnType<typeof startApp>>;
 
@@ -38,7 +49,13 @@ describe('GET /api/health', () => {
       status: 'ok',
       providers: {
         'github-copilot': { order: 1, tokenConfigured: false, model: 'runtime default' },
-        gemini: { order: 2, apiKeyConfigured: false, vertexAi: false, model: 'gemini-test-model' },
+        gemini: {
+          order: 2,
+          apiKeyConfigured: false,
+          vertexAi: false,
+          model: 'gemini-test-model',
+          searchGroundingForChecks: true,
+        },
       },
     });
   });
@@ -47,7 +64,7 @@ describe('GET /api/health', () => {
     const config = testConfig({
       isDev: true,
       copilot: { githubToken: 'GH-SECRET-VALUE', model: 'copilot-model' },
-      gemini: { apiKey: 'GEMINI-SECRET-VALUE', model: 'gemini-model', usesVertexAi: false },
+      gemini: { apiKey: 'GEMINI-SECRET-VALUE', model: 'gemini-model', usesVertexAi: false, searchGrounding: true },
     });
     const url = await start({ providers: [], config, env: { GOOGLE_API_KEY: 'GOOGLE-SECRET-VALUE' } });
     const res = await fetch(`${url}/api/health`);
@@ -106,9 +123,11 @@ describe('POST /api/study-plan', () => {
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({
       error: 'Study plan generation failed on all providers.',
+      category: 'api',
+      message: "The AI services couldn't be reached or rejected the request.",
       failures: [
-        { provider: 'github-copilot', reason: 'copilot down' },
-        { provider: 'gemini', reason: 'gemini down' },
+        { provider: 'github-copilot', category: 'api', reason: 'copilot down', message: UNREACHABLE },
+        { provider: 'gemini', category: 'api', reason: 'gemini down', message: UNREACHABLE },
       ],
     });
   });
@@ -324,6 +343,48 @@ describe('account certification catalogs', () => {
     expect((await emptyCatalog.json()).certifications).toEqual([]);
   });
 
+  it('refuses to delete a certification without a signed-in session', async () => {
+    const url = await start({ providers: [] });
+    const registration = await postJson(`${url}/api/auth/register`, {
+      name: 'Jordan',
+      email: 'jordan@example.com',
+      password: 'a-secure-password',
+    });
+    const cookie = registration.headers.get('set-cookie')!;
+    await fetch(`${url}/api/certifications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify(firstCertification),
+    });
+
+    const anonymous = await fetch(`${url}/api/certifications/${firstCertification.id}`, { method: 'DELETE' });
+    expect(anonymous.status).toBe(401);
+    expect(await anonymous.json()).toEqual({ error: 'Sign in to remove certifications from your account.' });
+
+    const catalog = await fetch(`${url}/api/certifications`, { headers: { cookie } });
+    expect((await catalog.json()).certifications).toEqual([firstCertification]);
+  });
+
+  it('keeps the unverified flag on manually added certifications', async () => {
+    const url = await start({ providers: [] });
+    const registration = await postJson(`${url}/api/auth/register`, {
+      name: 'Jordan',
+      email: 'jordan@example.com',
+      password: 'a-secure-password',
+    });
+    const cookie = registration.headers.get('set-cookie')!;
+    const manual = { ...firstCertification, id: 'manual-1', unverified: true };
+    const saved = await fetch(`${url}/api/certifications`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify(manual),
+    });
+    expect(saved.status).toBe(201);
+
+    const catalog = await fetch(`${url}/api/certifications`, { headers: { cookie } });
+    expect((await catalog.json()).certifications).toEqual([manual]);
+  });
+
   it('rejects invalid certification data', async () => {
     const url = await start({ providers: [] });
     const registration = await postJson(`${url}/api/auth/register`, {
@@ -338,6 +399,179 @@ describe('account certification catalogs', () => {
     });
     expect(response.status).toBe(400);
     expect((await response.json()).error).toBe('Invalid certification.');
+  });
+});
+
+describe('POST /api/certifications/validate', () => {
+  async function signIn(url: string) {
+    const registration = await postJson(`${url}/api/auth/register`, {
+      name: 'Jordan',
+      email: 'jordan@example.com',
+      password: 'a-secure-password',
+    });
+    return registration.headers.get('set-cookie')!;
+  }
+
+  function postValidate(url: string, body: unknown, cookie?: string) {
+    return fetch(`${url}/api/certifications/validate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it('requires a signed-in user and never calls a provider without one', async () => {
+    const provider = stubProvider('github-copilot', {});
+    const url = await start({ providers: [provider] });
+
+    const res = await postValidate(url, validValidationRequest());
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual({ error: 'Sign in to check certifications.' });
+    expect(provider.validationCalls).toHaveLength(0);
+  });
+
+  it('returns the validation result from the primary provider', async () => {
+    const provider = stubProvider('github-copilot', {});
+    const url = await start({ providers: [provider, stubProvider('gemini', {})] });
+
+    const res = await postValidate(url, validValidationRequest(), await signIn(url));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).toMatchObject({ result: sampleValidation(), provider: 'github-copilot', model: 'github-copilot-test-model' });
+    expect(Number.isNaN(Date.parse(body.checkedAt))).toBe(false);
+    expect(provider.validationCalls).toEqual([validValidationRequest()]);
+  });
+
+  it.each([
+    ['missing vendor', { title: 'Azure Fundamentals' }],
+    ['blank title', { title: '   ', vendor: 'Microsoft' }],
+    ['title over 200 characters', { title: 'x'.repeat(201), vendor: 'Microsoft' }],
+    ['vendor over 100 characters', { title: 'Azure Fundamentals', vendor: 'x'.repeat(101) }],
+  ])('returns 400 for an invalid request: %s', async (_label, body) => {
+    const provider = stubProvider('github-copilot', {});
+    const url = await start({ providers: [provider] });
+
+    const res = await postValidate(url, body, await signIn(url));
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe('Invalid certification name or provider.');
+    expect(provider.validationCalls).toHaveLength(0);
+  });
+
+  it('returns 502 with every failure when all providers fail', async () => {
+    const url = await start({
+      providers: [
+        stubProvider('github-copilot', { validationError: new Error('copilot down') }),
+        stubProvider('gemini', { validationError: new Error('gemini down') }),
+      ],
+    });
+
+    const res = await postValidate(url, validValidationRequest(), await signIn(url));
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({
+      error: 'Certification check failed on all providers.',
+      category: 'api',
+      message: "The AI services couldn't be reached or rejected the request.",
+      failures: [
+        { provider: 'github-copilot', category: 'api', reason: 'copilot down', message: UNREACHABLE },
+        { provider: 'gemini', category: 'api', reason: 'gemini down', message: UNREACHABLE },
+      ],
+    });
+  });
+
+  it('reports a mixed failure when one provider is down and the other answer is unusable', async () => {
+    const url = await start({
+      providers: [
+        stubProvider('github-copilot', { validationError: new Error('copilot down') }),
+        stubProvider('gemini', { validation: sampleValidation({ description: 'Costs $165 to sit.' }) }),
+      ],
+    });
+
+    const res = await postValidate(url, validValidationRequest(), await signIn(url));
+    expect(res.status).toBe(502);
+    const body = await res.json();
+    expect(body.category).toBe('mixed');
+    expect(body.failures.map((f: { category: string }) => f.category)).toEqual(['api', 'result']);
+    expect(body.failures[1].message).toMatch(/isn't allowed to invent/);
+  });
+
+  describe('/gemini (Gemini SDK first, Copilot fallback)', () => {
+    const postGemini = (url: string, body: unknown, cookie?: string) =>
+      fetch(`${url}/api/certifications/validate/gemini`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+        body: JSON.stringify(body),
+      });
+
+    it('asks Gemini first, even though Copilot is first in the configured order', async () => {
+      const copilot = stubProvider('github-copilot', {});
+      const gemini = stubProvider('gemini', {});
+      const url = await start({ providers: [copilot, gemini] });
+
+      const res = await postGemini(url, validValidationRequest(), await signIn(url));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        result: sampleValidation(),
+        webSearch: { used: false, sources: [] },
+        provider: 'gemini',
+        model: 'gemini-test-model',
+      });
+      expect(body.fallbackReason).toBeUndefined();
+      expect(gemini.validationCalls).toEqual([validValidationRequest()]);
+      expect(copilot.validationCalls).toHaveLength(0);
+    });
+
+    it('falls back to Copilot when Gemini fails', async () => {
+      const url = await start({
+        providers: [
+          stubProvider('github-copilot', {}),
+          stubProvider('gemini', { validationError: new Error('gemini down') }),
+        ],
+      });
+
+      const res = await postGemini(url, validValidationRequest(), await signIn(url));
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.provider).toBe('github-copilot');
+      expect(body.fallbackReason).toBe('gemini: gemini down');
+    });
+
+    it('lists Gemini first in the 502 failures', async () => {
+      const url = await start({
+        providers: [
+          stubProvider('github-copilot', { validationError: new Error('copilot down') }),
+          stubProvider('gemini', { validationError: new Error('gemini down') }),
+        ],
+      });
+
+      const res = await postGemini(url, validValidationRequest(), await signIn(url));
+      expect(res.status).toBe(502);
+      const body = await res.json();
+      expect(body.category).toBe('api');
+      expect(body.failures.map((f: { provider: string }) => f.provider)).toEqual(['gemini', 'github-copilot']);
+    });
+
+    it('requires sign-in and a valid body, like the default route', async () => {
+      const provider = stubProvider('gemini', {});
+      const url = await start({ providers: [provider] });
+
+      expect((await postGemini(url, validValidationRequest())).status).toBe(401);
+      expect((await postGemini(url, { title: 'Only a title' }, await signIn(url))).status).toBe(400);
+      expect(provider.validationCalls).toHaveLength(0);
+    });
+  });
+
+  it('returns a generic 500 for unexpected errors', async () => {
+    const url = await start({
+      providers: [],
+      certificationChecks: { validateCertification: () => Promise.reject(new Error('secret internal detail')) },
+    });
+
+    const res = await postValidate(url, validValidationRequest(), await signIn(url));
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'Internal server error' });
+    expect(text).not.toMatch(/secret internal detail/);
   });
 });
 

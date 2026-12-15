@@ -15,11 +15,14 @@ const studyPlans = new StudyPlanService([
     githubToken: config.copilot.githubToken,
     model: config.copilot.model,
     timeoutMs: config.aiTimeoutMs,
+    validationTimeoutMs: config.aiValidationTimeoutMs,
   }),
   new GeminiStudyPlanProvider({
     apiKey: config.gemini.apiKey,
     model: config.gemini.model,
     timeoutMs: config.aiTimeoutMs,
+    validationTimeoutMs: config.aiValidationTimeoutMs,
+    searchGrounding: config.gemini.searchGrounding,
   }),
 ]);
 
@@ -27,7 +30,7 @@ const dataDirectory = fileURLToPath(new URL('../data/', import.meta.url));
 mkdirSync(dataDirectory, { recursive: true });
 const database = new SqliteStore(join(dataDirectory, 'users.sqlite'));
 const auth = new AuthService(database);
-const app = createApp({ studyPlans, auth, certifications: database, config });
+const app = createApp({ studyPlans, certificationChecks: studyPlans, auth, certifications: database, config });
 
 const server = app.listen(config.port, () => {
   console.log(`[server] Certification-Store API listening on http://localhost:${config.port}`);

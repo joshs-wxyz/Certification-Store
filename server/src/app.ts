@@ -3,7 +3,12 @@ import express, { type Express, type NextFunction, type Request, type Response }
 import { z } from 'zod';
 import type { config as appConfig } from './config.js';
 import { AuthService, EmailAlreadyRegisteredError, InvalidCredentialsError, LoginSchema, RegisterSchema } from './auth.service.js';
-import { CertificationSchema, StudyPlanRequestSchema } from './schema.js';
+import {
+  CertificationSchema,
+  CertificationValidationRequestSchema,
+  StudyPlanRequestSchema,
+  type ProviderName,
+} from './schema.js';
 import { AllProvidersFailedError, type StudyPlanService } from './study-plan.service.js';
 import type { CertificationStore } from './certification.service.js';
 
@@ -12,6 +17,8 @@ export type AppConfig = Pick<typeof appConfig, 'isDev' | 'copilot' | 'gemini'>;
 
 export interface AppOptions {
   studyPlans: Pick<StudyPlanService, 'generate'>;
+  /** AI validity check that gates adding a certification. Usually the same StudyPlanService instance. */
+  certificationChecks: Pick<StudyPlanService, 'validateCertification'>;
   auth: AuthService;
   certifications: CertificationStore;
   config: AppConfig;
@@ -32,6 +39,7 @@ export function buildHealthDiagnostics(config: AppConfig, env: NodeJS.ProcessEnv
       apiKeyConfigured: Boolean(config.gemini.apiKey || env['GOOGLE_API_KEY']),
       vertexAi: config.gemini.usesVertexAi,
       model: config.gemini.model,
+      searchGroundingForChecks: config.gemini.searchGrounding,
     },
   };
 }
@@ -49,7 +57,14 @@ function clientErrorStatus(err: unknown): number | undefined {
 }
 
 /** Builds the Express app without starting it, so tests can run it with stub providers. */
-export function createApp({ studyPlans, auth, certifications, config, env = process.env }: AppOptions): Express {
+export function createApp({
+  studyPlans,
+  certificationChecks,
+  auth,
+  certifications,
+  config,
+  env = process.env,
+}: AppOptions): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
@@ -144,6 +159,37 @@ export function createApp({ studyPlans, auth, certifications, config, env = proc
     res.status(201).json({ certification: parsed.data });
   });
 
+  /** Certification validity check. `preferredProvider` goes first; the others are the fallback. */
+  const validateCertification = (preferredProvider?: ProviderName) => async (req: Request, res: Response) => {
+    // Signed-in only: every check is a paid AI call.
+    const user = auth.currentUser(readSessionToken(req.headers.cookie));
+    if (!user) {
+      res.status(401).json({ error: 'Sign in to check certifications.' });
+      return;
+    }
+
+    const parsed = CertificationValidationRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Invalid certification name or provider.', issues: parsed.error.issues });
+      return;
+    }
+
+    try {
+      res.json(await certificationChecks.validateCertification(parsed.data, preferredProvider));
+    } catch (err) {
+      if (err instanceof AllProvidersFailedError) {
+        res.status(502).json(err.toResponseBody('Certification check failed on all providers.'));
+        return;
+      }
+      throw err;
+    }
+  };
+
+  // Configured order: Copilot first, Gemini fallback.
+  app.post('/api/certifications/validate', validateCertification());
+  // Gemini SDK first, Copilot fallback. Used by the add-certification form.
+  app.post('/api/certifications/validate/gemini', validateCertification('gemini'));
+
   app.delete('/api/certifications/:id', (req, res) => {
     const user = auth.currentUser(readSessionToken(req.headers.cookie));
     if (!user) {
@@ -172,7 +218,7 @@ export function createApp({ studyPlans, auth, certifications, config, env = proc
       res.json(await studyPlans.generate(parsed.data));
     } catch (err) {
       if (err instanceof AllProvidersFailedError) {
-        res.status(502).json({ error: 'Study plan generation failed on all providers.', failures: err.failures });
+        res.status(502).json(err.toResponseBody('Study plan generation failed on all providers.'));
         return;
       }
       throw err;

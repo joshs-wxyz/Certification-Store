@@ -1,15 +1,20 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Certification } from '../../core/models/certification';
 
-/** Catalog panel. The whole card links to the details page; delete needs an inline confirm. */
+/** Catalog panel. The whole card links to the details page (where signed-in users can delete it). */
 @Component({
   selector: 'app-certification-card',
   imports: [RouterLink],
   template: `
-    <article class="card" [class.card--confirming]="confirming()">
+    <article class="card">
       <div class="card__meta">
-        <span class="chip">{{ certification().level }}</span>
+        <span class="card__chips">
+          <span class="chip">{{ certification().level }}</span>
+          @if (certification().unverified) {
+            <span class="chip chip--warning" title="Added manually; not verified by AI">Unverified</span>
+          }
+        </span>
         <span class="card__vendor">{{ certification().vendor }}</span>
       </div>
 
@@ -21,22 +26,6 @@ import { Certification } from '../../core/models/certification';
       <div class="card__footer">
         <span class="card__cta" aria-hidden="true">View details →</span>
 
-        <!-- @if (confirming()) {
-          <div class="card__confirm" role="group" [attr.aria-label]="'Confirm delete ' + certification().title">
-            <span>Delete?</span>
-            <button type="button" class="btn btn--danger btn--sm" (click)="deleted.emit(certification().id)">Delete</button>
-            <button type="button" class="btn btn--sm" (click)="confirming.set(false)">Cancel</button>
-          </div>
-        } @else {
-          <button
-            type="button"
-            class="btn btn--ghost btn--sm card__delete"
-            [attr.aria-label]="'Delete ' + certification().title"
-            (click)="confirming.set(true)"
-          >
-            Delete
-          </button>
-        } -->
       </div>
     </article>
   `,
@@ -63,8 +52,6 @@ import { Certification } from '../../core/models/certification';
         box-shadow: var(--cs-shadow-3);
         border-color: var(--cs-color-primary);
       }
-
-      &--confirming { border-color: var(--cs-color-error); }
     }
 
     .card__meta {
@@ -72,6 +59,12 @@ import { Certification } from '../../core/models/certification';
       align-items: center;
       justify-content: space-between;
       gap: var(--cs-space-2);
+    }
+
+    .card__chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--cs-space-1);
     }
 
     .card__vendor {
@@ -121,30 +114,9 @@ import { Certification } from '../../core/models/certification';
       font-weight: 600;
       color: var(--cs-color-primary);
     }
-
-    /* Controls sit above the stretched link. */
-    .card__delete,
-    .card__confirm {
-      position: relative;
-      z-index: 1;
-    }
-
-    .card__delete { --_fg: var(--cs-color-error-text); }
-    .card__delete:hover { background: var(--cs-color-error-subtle); color: var(--cs-color-error-text); }
-
-    .card__confirm {
-      display: flex;
-      align-items: center;
-      gap: var(--cs-space-2);
-      font-size: var(--cs-text-xs);
-      font-weight: 600;
-      color: var(--cs-color-error-text);
-    }
   `,
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CertificationCard {
   readonly certification = input.required<Certification>();
-  readonly deleted = output<string>();
-  protected readonly confirming = signal(false);
 }

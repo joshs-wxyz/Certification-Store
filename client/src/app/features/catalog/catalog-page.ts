@@ -27,14 +27,6 @@ export class CatalogPage {
       .catch(() => {});
   }
 
-  protected onDelete(id: string): void {
-    const title = this.store.find(id)?.title ?? 'Certification';
-    this.store
-      .remove(id)
-      .then(() => this.announcement.set(`Deleted ${title}.`))
-      .catch(() => {});
-  }
-
   protected reloadAccountCatalog(): void {
     this.store.reloadAccountCatalog();
   }
