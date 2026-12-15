@@ -39,6 +39,7 @@ export class SqliteStore implements AuthStore, CertificationStore {
       );
       CREATE INDEX IF NOT EXISTS certifications_by_user ON certifications(user_id, created_at DESC);
     `);
+
     this.migrate();
     this.database.exec('PRAGMA foreign_keys = ON');
   }
@@ -49,6 +50,7 @@ export class SqliteStore implements AuthStore, CertificationStore {
     if (!columns.some((column) => column.name === 'unverified')) {
       this.database.exec('ALTER TABLE certifications ADD COLUMN unverified INTEGER NOT NULL DEFAULT 0');
     }
+    this.database.exec('PRAGMA foreign_keys = ON');
   }
 
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser {
