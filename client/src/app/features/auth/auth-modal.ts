@@ -23,7 +23,7 @@ export class AuthModal {
   private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dialog');
   protected readonly form = this.formBuilder.group({
     name: ['', [Validators.maxLength(100)]],
-    email: ['', [Validators.required, Validators.email, Validators.maxLength(254)]],
+    identifier: ['', [Validators.required, Validators.maxLength(254)]],
     password: ['', [Validators.required, Validators.minLength(8), Validators.maxLength(128)]],
   });
 
@@ -33,6 +33,7 @@ export class AuthModal {
       const name = this.form.controls.name;
       name.setValidators(this.initialMode() === 'register' ? [Validators.required, Validators.maxLength(100)] : []);
       name.updateValueAndValidity();
+      this.updateIdentifierValidators(this.initialMode());
     });
 
     effect(() => {
@@ -47,6 +48,7 @@ export class AuthModal {
     const name = this.form.controls.name;
     name.setValidators(mode === 'register' ? [Validators.required, Validators.maxLength(100)] : []);
     name.updateValueAndValidity();
+    this.updateIdentifierValidators(mode);
   }
 
   protected submit(): void {
@@ -55,11 +57,11 @@ export class AuthModal {
 
     this.busy.set(true);
     this.errorMessage.set('');
-    const { name, email, password } = this.form.getRawValue();
+    const { name, identifier, password } = this.form.getRawValue();
     const request =
       this.mode() === 'register'
-        ? this.auth.register({ name: name.trim(), email: email.trim(), password })
-        : this.auth.login({ email: email.trim(), password });
+        ? this.auth.register({ name: name.trim(), email: identifier.trim(), password })
+        : this.auth.login({ email: identifier.trim(), password });
 
     request.subscribe({
       next: () => this.dismissed.emit(),
@@ -72,5 +74,15 @@ export class AuthModal {
 
   protected closeOnBackdrop(event: MouseEvent): void {
     if (event.target === this.dialog()?.nativeElement) this.dismissed.emit();
+  }
+
+  private updateIdentifierValidators(mode: AuthMode): void {
+    const identifier = this.form.controls.identifier;
+    identifier.setValidators(
+      mode === 'register'
+        ? [Validators.required, Validators.email, Validators.maxLength(254)]
+        : [Validators.required, Validators.maxLength(254)],
+    );
+    identifier.updateValueAndValidity();
   }
 }

@@ -307,6 +307,25 @@ describe('account authentication', () => {
     expect((await login.json()).user.email).toBe('jordan@example.com');
   });
 
+  it('bootstraps a configurable account that can sign in by username', async () => {
+    const url = await start({
+      providers: [],
+      superAdmin: { username: 'superadmin', password: 'test-admin-password' },
+    });
+
+    const login = await postJson(`${url}/api/auth/login`, {
+      email: 'SUPERADMIN',
+      password: 'test-admin-password',
+    });
+    expect(login.status).toBe(200);
+    expect(login.headers.get('set-cookie')).toMatch(/cs_session=.*HttpOnly/);
+    expect((await login.json()).user).toMatchObject({
+      name: 'Super Admin',
+      username: 'superadmin',
+      isSuperAdmin: true,
+    });
+  });
+
   it('validates account input without writing an account', async () => {
     const url = await start({ providers: [] });
     const response = await postJson(`${url}/api/auth/register`, {
@@ -457,19 +476,35 @@ describe('shared catalog and personal trackers', () => {
     expect(await listCatalog(url)).toEqual([]);
   });
 
-  it('lets any signed-in user delete any entry, for everyone', async () => {
-    const url = await start({ providers: [] });
+  it('lets only the creator or super-admin delete a catalog entry', async () => {
+    const url = await start({
+      providers: [],
+      superAdmin: { username: 'superadmin', password: 'test-admin-password' },
+    });
     const jordan = await register(url, 'Jordan');
     const casey = await register(url, 'Casey');
+    const adminLogin = await postJson(`${url}/api/auth/login`, {
+      email: 'superadmin',
+      password: 'test-admin-password',
+    });
+    expect(adminLogin.status).toBe(200);
+    const admin = adminLogin.headers.get('set-cookie')!;
     const added = await addToCatalog(url, jordan);
 
-    // Casey didn't add it, and can still delete it.
-    expect((await send(url, 'DELETE', `/api/catalog/${added.id}`, casey)).status).toBe(204);
+    const denied = await send(url, 'DELETE', `/api/catalog/${added.id}`, casey);
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toEqual({ error: 'You can only remove certifications you created.' });
+    expect(await listCatalog(url)).toHaveLength(1);
+
+    expect((await send(url, 'DELETE', `/api/catalog/${added.id}`, jordan)).status).toBe(204);
     expect(await listCatalog(url, jordan)).toEqual([]);
     expect(await listCatalog(url)).toEqual([]);
     expect((await send(url, 'GET', `/api/catalog/${added.id}`)).status).toBe(404);
 
-    const missing = await send(url, 'DELETE', `/api/catalog/${added.id}`, casey);
+    const adminDeleted = await addToCatalog(url, jordan);
+    expect((await send(url, 'DELETE', `/api/catalog/${adminDeleted.id}`, admin)).status).toBe(204);
+
+    const missing = await send(url, 'DELETE', `/api/catalog/${adminDeleted.id}`, casey);
     expect(missing.status).toBe(404);
     expect(await missing.json()).toEqual({ error: 'Certification not found.' });
   });
@@ -489,16 +524,23 @@ describe('shared catalog and personal trackers', () => {
     expect(guest.status).toBe(401);
     expect((await guest.json()).error).toMatch(/^Sign in/);
 
-    // A deleted entry drops out of its creator's list, whoever deleted it.
-    await send(url, 'DELETE', `/api/catalog/${mine.id}`, casey);
+    // A deleted entry drops out of its creator's list.
+    await send(url, 'DELETE', `/api/catalog/${mine.id}`, jordan);
     expect(await (await createdIds(jordan)).json()).toEqual({ ids: [] });
   });
 
   it('removes every user’s tracker when an entry is deleted, and leaves other entries alone', async () => {
-    const url = await start({ providers: [] });
+    const url = await start({
+      providers: [],
+      superAdmin: { username: 'superadmin', password: 'test-admin-password' },
+    });
     const jordan = await register(url, 'Jordan');
     const casey = await register(url, 'Casey');
-    const riley = await register(url, 'Riley');
+    const adminLogin = await postJson(`${url}/api/auth/login`, {
+      email: 'superadmin',
+      password: 'test-admin-password',
+    });
+    const admin = adminLogin.headers.get('set-cookie')!;
     const doomed = await addToCatalog(url, jordan);
     const kept = await addToCatalog(url, jordan, { ...newCertification, title: 'Kept certification' });
 
@@ -506,8 +548,8 @@ describe('shared catalog and personal trackers', () => {
     await send(url, 'PUT', `/api/trackers/${doomed.id}`, casey, { status: 'failed' });
     await send(url, 'PUT', `/api/trackers/${kept.id}`, casey, { status: 'in_progress' });
 
-    // Riley tracks nothing and deletes an entry two other people track.
-    expect((await send(url, 'DELETE', `/api/catalog/${doomed.id}`, riley)).status).toBe(204);
+    // The super-admin can delete an entry tracked by other users.
+    expect((await send(url, 'DELETE', `/api/catalog/${doomed.id}`, admin)).status).toBe(204);
 
     const trackersOf = async (cookie: string) => (await (await send(url, 'GET', '/api/trackers', cookie)).json()).trackers;
     expect(await trackersOf(jordan)).toEqual([]);

@@ -32,7 +32,13 @@ describe('CertificationDetailPage', () => {
   let removeError: Error | undefined;
 
   /** `trackerCount: 'error'` makes the count fetch fail (the store returns undefined). */
-  async function render(options: { signedIn: boolean; status?: TrackerStatus; trackerCount?: number | 'error' }) {
+  async function render(options: {
+    signedIn: boolean;
+    isCreator?: boolean;
+    isSuperAdmin?: boolean;
+    status?: TrackerStatus;
+    trackerCount?: number | 'error';
+  }) {
     removed = [];
     forgotten = [];
     statusCalls = [];
@@ -52,6 +58,9 @@ describe('CertificationDetailPage', () => {
             loading: signal(false),
             error: signal(''),
             signedIn: signal(options.signedIn),
+            isSuperAdmin: signal(options.isSuperAdmin ?? false),
+            isCreatedByCurrentUser: () => options.isCreator ?? false,
+            loadCreated: () => {},
             find: (id: string) => (id === cert.id ? cert : undefined),
             trackerCount: async () => (trackerCount === 'error' ? undefined : trackerCount),
             remove: async (id: string) => {
@@ -112,13 +121,23 @@ describe('CertificationDetailPage', () => {
       expect(el.querySelector('.breadcrumb a')?.getAttribute('href')).toBe('/');
     });
 
-    it('offers delete to any signed-in user, whoever added the certification', async () => {
+    it('hides delete for a signed-in user who did not create the certification', async () => {
       await render({ signedIn: true });
+      expect(deleteButton()).toBeNull();
+    });
+
+    it('offers delete to the creator and super-admin', async () => {
+      await render({ signedIn: true, isCreator: true });
+      expect(deleteButton()?.textContent?.trim()).toBe('Delete certification');
+    });
+
+    it('offers delete to the super-admin when they did not create the certification', async () => {
+      await render({ signedIn: true, isSuperAdmin: true });
       expect(deleteButton()?.textContent?.trim()).toBe('Delete certification');
     });
 
     it('deletes after confirmation, forgets the tracker and returns to the catalog', async () => {
-      await render({ signedIn: true });
+      await render({ signedIn: true, isCreator: true });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
 
       deleteButton()!.click();
@@ -139,14 +158,14 @@ describe('CertificationDetailPage', () => {
       [1, '1 person has saved it; their progress (passed/failed status) will be removed too.'],
       [2, '2 people have saved it; their progress (passed/failed status) will be removed too.'],
     ])('warns that %i saved status(es) will be removed', async (count, warning) => {
-      await render({ signedIn: true, trackerCount: count });
+      await render({ signedIn: true, isCreator: true, trackerCount: count });
       deleteButton()!.click();
       await settle();
       expect(dialogText()).toContain(warning);
     });
 
     it('shows the server message and stays on the page when the delete fails', async () => {
-      await render({ signedIn: true });
+      await render({ signedIn: true, isCreator: true });
       const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
       removeError = new Error('Certification not found.');
 
@@ -221,8 +240,10 @@ describe('CertificationDetailPage', () => {
               loading: signal(false),
               error: signal(''),
               signedIn: signal(true),
+              isSuperAdmin: signal(false),
               certifications: signal([certification]),
               created: signal([certification]),
+              isCreatedByCurrentUser: () => true,
               createdLoading: signal(false),
               createdError: signal(''),
               loadCreated: () => {},

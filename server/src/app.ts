@@ -26,7 +26,7 @@ import {
 } from './certification.service.js';
 
 /** The config fields the app needs. Type-only import, so tests never load `.env`. */
-export type AppConfig = Pick<typeof appConfig, 'isDev' | 'copilot' | 'gemini'>;
+export type AppConfig = Pick<typeof appConfig, 'isDev' | 'copilot' | 'gemini' | 'superAdmin'>;
 
 export interface AppOptions {
   studyPlans: Pick<StudyPlanService, 'generate'>;
@@ -86,6 +86,10 @@ export function createApp({
   app.disable('x-powered-by');
   app.use(express.json({ limit: '32kb' }));
 
+  const isSuperAdmin = (user: AuthUser) =>
+    user.username?.toLowerCase() === config.superAdmin.username.toLowerCase();
+  const responseUser = (user: AuthUser) => ({ ...user, isSuperAdmin: isSuperAdmin(user) });
+
   app.get('/api/health', (_req, res) => {
     // Provider/credential diagnostics (booleans only, never values) are dev-only.
     if (!config.isDev) {
@@ -105,7 +109,7 @@ export function createApp({
     try {
       const result = await auth.register(parsed.data);
       setSessionCookie(res, result.token, config.isDev);
-      res.status(201).json({ user: result.user });
+      res.status(201).json({ user: responseUser(result.user) });
     } catch (error) {
       if (error instanceof EmailAlreadyRegisteredError) {
         res.status(409).json({ error: error.message });
@@ -125,7 +129,7 @@ export function createApp({
     try {
       const result = await auth.login(parsed.data);
       setSessionCookie(res, result.token, config.isDev);
-      res.json({ user: result.user });
+      res.json({ user: responseUser(result.user) });
     } catch (error) {
       if (error instanceof InvalidCredentialsError) {
         res.status(401).json({ error: error.message });
@@ -141,7 +145,7 @@ export function createApp({
       res.status(401).json({ error: 'Not signed in.' });
       return;
     }
-    res.json({ user });
+    res.json({ user: responseUser(user) });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -157,7 +161,7 @@ export function createApp({
     return user ?? undefined;
   };
 
-  // ---------- Shared catalog: anyone can browse, signed-in users add and delete ----------
+  // ---------- Shared catalog: anyone can browse, signed-in users add, creators/admins delete ----------
 
   app.get('/api/catalog', (_req, res) => {
     res.json({ certifications: catalog.listCatalog() });
@@ -211,7 +215,15 @@ export function createApp({
       return;
     }
 
-    // Any signed-in user may delete any entry; everyone's trackers for it are removed with it.
+    if (!isSuperAdmin(user) && !catalog.isCreatedBy(user.id, id.data)) {
+      if (!catalog.findCatalogEntry(id.data)) {
+        res.status(404).json({ error: 'Certification not found.' });
+        return;
+      }
+      res.status(403).json({ error: 'You can only remove certifications you created.' });
+      return;
+    }
+
     if (catalog.deleteFromCatalog(id.data) === 'not_found') {
       res.status(404).json({ error: 'Certification not found.' });
       return;

@@ -12,7 +12,7 @@
       <span class="chip">{{ cert.level }}</span>
       @if (cert.vendor) { <span class="chip chip--accent">{{ cert.vendor }}</span> }
       @if (cert.unverified) { <span class="chip chip--warning">Unverified</span> }
-      @if (store.signedIn()) {
+      @if (canDelete()) {
         <!-- Not disabled while checking, so focus stays on it and returns to it when the dialog closes. -->
         <button
           type="button"

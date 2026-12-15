@@ -3,8 +3,8 @@ import type { Certification } from './schema.js';
 
 /**
  * Well-known certifications put into an empty shared catalog on a fresh local (dev) start, so the
- * app has something to browse and track. They have no creator (`created_by` is null) but, like any
- * entry, any signed-in user can delete them. A fully emptied catalog is seeded again on the next dev start.
+ * app has something to browse and track. They have no creator (`created_by` is null) and can only be
+ * deleted by the super-admin. A fully emptied catalog is seeded again on the next dev start.
  * Hand-written: no prices, exam codes, pass marks or URLs, which go out of date.
  */
 export const SEED_CERTIFICATIONS: readonly Certification[] = [

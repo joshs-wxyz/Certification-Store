@@ -8,7 +8,7 @@ export const RegisterSchema = z.object({
 });
 
 export const LoginSchema = z.object({
-  email: z.string().trim().email().max(254),
+  email: z.string().trim().min(1).max(254),
   password: z.string().min(1).max(128),
 });
 
@@ -16,6 +16,7 @@ export interface AuthUser {
   id: number;
   name: string;
   email: string;
+  username?: string;
 }
 
 interface StoredUser extends AuthUser {
@@ -26,6 +27,8 @@ interface StoredUser extends AuthUser {
 export interface AuthStore {
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser;
   findUserByEmail(email: string): StoredUser | undefined;
+  findUserByUsername(username: string): StoredUser | undefined;
+  updateUserPassword(userId: number, passwordSalt: string, passwordHash: string): void;
   createSession(userId: number, tokenHash: string, expiresAt: string): void;
   findUserBySession(tokenHash: string, now: string): AuthUser | undefined;
   deleteSession(tokenHash: string): void;
@@ -40,7 +43,7 @@ export class EmailAlreadyRegisteredError extends Error {
 
 export class InvalidCredentialsError extends Error {
   constructor() {
-    super('Email or password is incorrect.');
+    super('Email/username or password is incorrect.');
     this.name = 'InvalidCredentialsError';
   }
 }
@@ -53,6 +56,7 @@ export class AuthService {
 
   async register(input: z.infer<typeof RegisterSchema>): Promise<{ user: AuthUser; token: string }> {
     const email = input.email.toLowerCase();
+    if (this.store.findUserByUsername(email)) throw new EmailAlreadyRegisteredError();
     const passwordSalt = randomBytes(16).toString('hex');
     const passwordHash = await hashPassword(input.password, passwordSalt);
 
@@ -66,7 +70,8 @@ export class AuthService {
   }
 
   async login(input: z.infer<typeof LoginSchema>): Promise<{ user: AuthUser; token: string }> {
-    const stored = this.store.findUserByEmail(input.email.toLowerCase());
+    const identifier = input.email.toLowerCase();
+    const stored = this.store.findUserByUsername(identifier) ?? this.store.findUserByEmail(identifier);
     if (!stored) {
       await hashPassword(input.password, 'certification-store-invalid-account-salt');
       throw new InvalidCredentialsError();
@@ -79,6 +84,37 @@ export class AuthService {
     }
 
     return { user: publicUser(stored), token: this.createSession(stored.id) };
+  }
+
+  async ensureSuperAdmin(username: string, password: string): Promise<void> {
+    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username)) {
+      throw new Error('SUPERADMIN_USERNAME must be 3-64 characters using letters, numbers, ".", "_" or "-".');
+    }
+    if (password.length < 8 || password.length > 128) {
+      throw new Error('SUPERADMIN_PASSWORD must be between 8 and 128 characters.');
+    }
+
+    const normalizedUsername = username.toLowerCase();
+    const existing = this.store.findUserByUsername(normalizedUsername);
+    if (existing) {
+      const passwordSalt = randomBytes(16).toString('hex');
+      const passwordHash = await hashPassword(password, passwordSalt);
+      this.store.updateUserPassword(existing.id, passwordSalt, passwordHash);
+      return;
+    }
+    if (this.store.findUserByEmail(normalizedUsername)) {
+      throw new Error('SUPERADMIN_USERNAME conflicts with an existing account email.');
+    }
+
+    const passwordSalt = randomBytes(16).toString('hex');
+    const passwordHash = await hashPassword(password, passwordSalt);
+    this.store.createUser({
+      name: 'Super Admin',
+      email: `${normalizedUsername}@local.invalid`,
+      username: normalizedUsername,
+      passwordSalt,
+      passwordHash,
+    });
   }
 
   currentUser(token: string | undefined): AuthUser | undefined {
@@ -112,7 +148,12 @@ function hashToken(token: string): string {
 }
 
 function publicUser(user: AuthUser): AuthUser {
-  return { id: user.id, name: user.name, email: user.email };
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    ...(user.username ? { username: user.username } : {}),
+  };
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
