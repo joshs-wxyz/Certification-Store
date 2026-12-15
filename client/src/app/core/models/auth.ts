@@ -2,6 +2,8 @@ export interface AuthUser {
   id: number;
   name: string;
   email: string;
+  username?: string;
+  isSuperAdmin?: boolean;
 }
 
 export interface RegisterCredentials {

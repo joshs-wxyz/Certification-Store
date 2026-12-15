@@ -36,6 +36,9 @@ if (config.isDev) {
   if (seeded > 0) console.log(`[server] Seeded the empty catalog with ${seeded} certifications`);
 }
 const auth = new AuthService(database);
+if (config.superAdmin.password) {
+  await auth.ensureSuperAdmin(config.superAdmin.username, config.superAdmin.password);
+}
 const app = createApp({ studyPlans, certificationChecks: studyPlans, auth, catalog: database, trackers: database, config });
 
 const server = app.listen(config.port, () => {

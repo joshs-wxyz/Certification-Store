@@ -26,4 +26,8 @@ export const config = {
     /** Google Search grounding for certification validity checks. On unless GEMINI_SEARCH_GROUNDING=false. */
     searchGrounding: process.env['GEMINI_SEARCH_GROUNDING']?.trim().toLowerCase() !== 'false',
   },
+  superAdmin: {
+    username: emptyToUndefined(process.env['SUPERADMIN_USERNAME']) ?? 'superadmin',
+    password: process.env['SUPERADMIN_PASSWORD']?.trim() ? process.env['SUPERADMIN_PASSWORD'] : undefined,
+  },
 } as const;

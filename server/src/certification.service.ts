@@ -10,12 +10,14 @@ export interface CatalogStore {
   hasCatalogEntry(id: string): boolean;
   /** Ids of the entries this user added, newest first. Only ever returned to that user. */
   listCreatedIds(userId: number): string[];
+  /** Whether this user created the specified catalog entry. */
+  isCreatedBy(userId: number, certificationId: string): boolean;
   /**
-   * `createdBy` records who added the entry (null for built-in seed entries). It doesn't limit who can delete it.
+   * `createdBy` records who added the entry (null for built-in seed entries).
    * Throws `DuplicateCertificationError` when the same title and vendor (case-insensitive) already exist.
    */
   addToCatalog(createdBy: number | null, certification: Certification): void;
-  /** Any signed-in user may delete any entry. Every user's tracker for it is deleted with it. */
+  /** Deletes an entry and every user's tracker for it. Authorization is enforced by the API. */
   deleteFromCatalog(id: string): CatalogDeleteResult;
 }
 

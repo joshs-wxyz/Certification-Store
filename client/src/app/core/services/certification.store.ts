@@ -20,6 +20,7 @@ export class CertificationStore {
   readonly certifications = this.state.asReadonly();
   readonly count = computed(() => this.state().length);
   readonly signedIn = computed(() => this.auth.currentUser() !== null);
+  readonly isSuperAdmin = computed(() => this.auth.currentUser()?.isSuperAdmin === true);
   readonly loading = signal(true);
   /** Set when the catalog couldn't be loaded. Add/delete errors are thrown to the caller instead. */
   readonly error = signal('');
@@ -39,6 +40,10 @@ export class CertificationStore {
 
   find(id: string): Certification | undefined {
     return this.state().find((certification) => certification.id === id);
+  }
+
+  isCreatedByCurrentUser(id: string): boolean {
+    return this.createdIds().has(id);
   }
 
   reload(): void {

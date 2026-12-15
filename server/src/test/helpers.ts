@@ -88,6 +88,7 @@ export const testConfig = (overrides: Partial<AppConfig> = {}): AppConfig => ({
   isDev: false,
   copilot: { githubToken: undefined, model: undefined },
   gemini: { apiKey: undefined, model: 'gemini-test-model', usesVertexAi: false, searchGrounding: true },
+  superAdmin: { username: 'superadmin', password: undefined },
   ...overrides,
 });
 
@@ -100,13 +101,18 @@ export async function startApp(options: {
   certificationChecks?: AppOptions['certificationChecks'];
   config?: AppConfig;
   env?: NodeJS.ProcessEnv;
+  superAdmin?: { username: string; password: string };
 }) {
   const database = new SqliteStore(':memory:');
   const service = new StudyPlanService(options.providers);
+  const auth = new AuthService(database);
+  if (options.superAdmin) {
+    await auth.ensureSuperAdmin(options.superAdmin.username, options.superAdmin.password);
+  }
   const app = createApp({
     studyPlans: options.studyPlans ?? service,
     certificationChecks: options.certificationChecks ?? service,
-    auth: new AuthService(database),
+    auth,
     catalog: database,
     trackers: database,
     config: options.config ?? testConfig(),

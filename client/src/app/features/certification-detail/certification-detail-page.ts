@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { TRACKER_STATUSES, TRACKER_STATUS_LABELS, TrackerStatus } from '../../core/models/tracker';
 import { CertificationStore } from '../../core/services/certification.store';
@@ -39,6 +39,10 @@ export class CertificationDetailPage {
   private readonly router = inject(Router);
 
   protected readonly certification = computed(() => this.store.find(this.id()));
+  protected readonly canDelete = computed(
+    () => this.store.signedIn()
+      && (this.store.isSuperAdmin() || this.store.isCreatedByCurrentUser(this.id())),
+  );
   /** The signed-in user's status for this certification, or undefined when they don't track it. */
   protected readonly status = computed(() => this.trackers.statusOf(this.id()));
   protected readonly statuses = TRACKER_STATUSES;
@@ -57,6 +61,12 @@ export class CertificationDetailPage {
   protected readonly savingTracker = signal(false);
   protected readonly trackerError = signal('');
   protected readonly trackerMessage = signal('');
+
+  constructor() {
+    effect(() => {
+      if (this.store.signedIn() && !this.store.isSuperAdmin()) this.store.loadCreated();
+    });
+  }
 
   protected async track(id: string): Promise<void> {
     await this.updateTracker(() => this.trackers.track(id), 'Saved this certification.');
@@ -80,7 +90,7 @@ export class CertificationDetailPage {
     await this.updateTracker(() => this.trackers.untrack(id), 'Removed this certification from your saved certificates.');
   }
 
-  /** Gets a fresh tracker count, then opens the confirm dialog. Any signed-in user can delete. */
+  /** Gets a fresh tracker count, then opens the confirm dialog. */
   protected async openDelete(id: string, dialog: ConfirmDialog): Promise<void> {
     if (this.checkingDelete() || this.deleting()) return;
     this.checkingDelete.set(true);

@@ -30,6 +30,7 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
         id INTEGER PRIMARY KEY,
         name TEXT NOT NULL,
         email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        username TEXT,
         password_salt TEXT NOT NULL,
         password_hash TEXT NOT NULL,
         created_at TEXT NOT NULL
@@ -72,26 +73,54 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
       );
       CREATE INDEX IF NOT EXISTS trackers_by_certification ON certification_trackers(certification_id);
     `);
+    const userColumns = this.database.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+    if (!userColumns.some(({ name }) => name === 'username')) {
+      this.database.exec('ALTER TABLE users ADD COLUMN username TEXT');
+    }
+    this.database.exec(
+      'CREATE UNIQUE INDEX IF NOT EXISTS users_username ON users(username COLLATE NOCASE) WHERE username IS NOT NULL',
+    );
     this.database.exec('PRAGMA foreign_keys = ON');
   }
 
   createUser(user: Omit<AuthUser, 'id'> & { passwordSalt: string; passwordHash: string }): AuthUser {
     const result = this.database
       .prepare(
-        'INSERT INTO users (name, email, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO users (name, email, username, password_salt, password_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
       )
-      .run(user.name, user.email, user.passwordSalt, user.passwordHash, new Date().toISOString());
-    return { id: Number(result.lastInsertRowid), name: user.name, email: user.email };
+      .run(user.name, user.email, user.username ?? null, user.passwordSalt, user.passwordHash, new Date().toISOString());
+    return {
+      id: Number(result.lastInsertRowid),
+      name: user.name,
+      email: user.email,
+      ...(user.username ? { username: user.username } : {}),
+    };
   }
 
   findUserByEmail(email: string) {
     return this.database
       .prepare(
-        'SELECT id, name, email, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE email = ?',
+        'SELECT id, name, email, username, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE email = ?',
       )
       .get(email) as
       | (AuthUser & { passwordSalt: string; passwordHash: string })
       | undefined;
+  }
+
+  findUserByUsername(username: string) {
+    return this.database
+      .prepare(
+        'SELECT id, name, email, username, password_salt AS passwordSalt, password_hash AS passwordHash FROM users WHERE username = ? COLLATE NOCASE',
+      )
+      .get(username) as
+      | (AuthUser & { passwordSalt: string; passwordHash: string })
+      | undefined;
+  }
+
+  updateUserPassword(userId: number, passwordSalt: string, passwordHash: string): void {
+    this.database
+      .prepare('UPDATE users SET password_salt = ?, password_hash = ? WHERE id = ?')
+      .run(passwordSalt, passwordHash, userId);
   }
 
   createSession(userId: number, tokenHash: string, expiresAt: string): void {
@@ -100,14 +129,17 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
   }
 
   findUserBySession(tokenHash: string, now: string): AuthUser | undefined {
-    return this.database
+    const row = this.database
       .prepare(
-        `SELECT users.id, users.name, users.email
+        `SELECT users.id, users.name, users.email, users.username
          FROM auth_sessions
          JOIN users ON users.id = auth_sessions.user_id
          WHERE auth_sessions.token_hash = ? AND auth_sessions.expires_at > ?`,
       )
-      .get(tokenHash, now) as AuthUser | undefined;
+      .get(tokenHash, now) as (AuthUser & { username: string | null }) | undefined;
+    if (!row) return undefined;
+    const { username, ...user } = row;
+    return { ...user, ...(username ? { username } : {}) };
   }
 
   deleteSession(tokenHash: string): void {
@@ -143,6 +175,12 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
       .prepare('SELECT id FROM catalog_certifications WHERE created_by = ? ORDER BY created_at DESC, id')
       .all(userId) as Array<{ id: string }>;
     return rows.map(({ id }) => id);
+  }
+
+  isCreatedBy(userId: number, certificationId: string): boolean {
+    return this.database
+      .prepare('SELECT 1 FROM catalog_certifications WHERE id = ? AND created_by = ?')
+      .get(certificationId, userId) !== undefined;
   }
 
   addToCatalog(createdBy: number | null, certification: Certification): void {
