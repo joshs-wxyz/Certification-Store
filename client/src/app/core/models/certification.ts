@@ -15,6 +15,7 @@ export interface Certification {
   createdAt: string;
   /** Added manually because the AI validity check failed or was inconclusive. Absent when AI-verified. */
   unverified?: boolean;
+  saved?: boolean;
 }
 
-export type NewCertification = Omit<Certification, 'id' | 'createdAt'>;
+export type NewCertification = Omit<Certification, 'id' | 'createdAt' | 'saved'>;

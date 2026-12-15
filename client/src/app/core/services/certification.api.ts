@@ -34,6 +34,12 @@ export class CertificationApi {
       catchError((error: HttpErrorResponse) => throwError(() => new Error(toMessage(error)))),
     );
   }
+
+  setSaved(id: string, saved: boolean): Observable<void> {
+    return this.http.put<void>(`/api/certifications/${encodeURIComponent(id)}/saved`, { saved }).pipe(
+      catchError((error: HttpErrorResponse) => throwError(() => new Error(toMessage(error)))),
+    );
+  }
 }
 
 function toMessage(error: HttpErrorResponse): string {

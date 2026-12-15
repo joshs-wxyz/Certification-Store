@@ -1,6 +1,6 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Certification } from '../../../core/models/certification';
+import { CertificationStore } from '../../../core/services/certification.store';
 
 @Component({
   selector: 'app-saved-certificates',
@@ -10,5 +10,6 @@ import { Certification } from '../../../core/models/certification';
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SavedCertificates {
-  protected readonly certifications = signal<Certification[]>([]);
+  protected readonly store = inject(CertificationStore);
+  protected readonly certifications = this.store.savedCertifications;
 }

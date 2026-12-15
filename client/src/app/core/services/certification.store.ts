@@ -22,6 +22,9 @@ export class CertificationStore {
   readonly certifications = this.state.asReadonly();
   readonly count = computed(() => this.state().length);
   readonly signedIn = computed(() => this.auth.currentUser() !== null);
+  readonly savedCertifications = computed(() =>
+    this.signedIn() ? this.state().filter(({ id, saved }) => saved && !this.isUnsaved(id)) : [],
+  );
 
   constructor() {
     effect(() => {
@@ -39,6 +42,30 @@ export class CertificationStore {
 
   isUnsaved(id: string): boolean {
     return this.unsavedIds().has(id);
+  }
+
+  isSaved(id: string): boolean {
+    return this.signedIn() && !this.isUnsaved(id) && this.find(id)?.saved === true;
+  }
+
+  async setSaved(id: string, saved: boolean): Promise<void> {
+    const accountId = this.auth.currentUser()?.id;
+    if (accountId === undefined) throw new Error('Sign in to save or unsave certifications.');
+    this.ensureAccountReady(accountId);
+    if (!this.find(id)) throw new Error('Certification not found in your catalog.');
+
+    if (this.isUnsaved(id)) {
+      if (!saved) throw new Error('This certification has not been saved to your account.');
+      await this.saveToAccount(id, true);
+      return;
+    }
+
+    const version = this.loadVersion;
+    await firstValueFrom(this.api.setSaved(id, saved));
+    if (this.activeAccountId !== accountId || this.auth.currentUser()?.id !== accountId || this.loadVersion !== version) return;
+    this.state.update((list) => list.map((certification) =>
+      certification.id === id ? { ...certification, saved } : certification,
+    ));
   }
 
   async add(input: NewCertification): Promise<Certification> {
@@ -99,7 +126,7 @@ export class CertificationStore {
     }
   }
 
-  async saveToAccount(id: string): Promise<Certification> {
+  async saveToAccount(id: string, saved = false): Promise<Certification> {
     const accountId = this.auth.currentUser()?.id;
     if (accountId === undefined) {
       throw new Error('Sign in before saving a certification to your account.');
@@ -112,9 +139,9 @@ export class CertificationStore {
     }
 
     try {
-      const saved = await firstValueFrom(this.api.add(draft));
+      const savedCertification = await firstValueFrom(this.api.add(saved ? { ...draft, saved: true } : draft));
       if (this.activeAccountId === accountId) {
-        this.state.update((list) => list.map((certification) => (certification.id === id ? saved : certification)));
+        this.state.update((list) => list.map((certification) => (certification.id === id ? savedCertification : certification)));
       } else {
         this.state.update((list) => list.filter((certification) => certification.id !== id));
       }
@@ -131,7 +158,7 @@ export class CertificationStore {
       } catch {
         this.accountError.set('Saved to your account, but the local draft could not be removed.');
       }
-      return saved;
+      return savedCertification;
     } catch (error) {
       if (this.activeAccountId === accountId) this.accountError.set(errorMessage(error));
       throw error;

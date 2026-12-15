@@ -1,12 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { CertificationStore } from '../../core/services/certification.store';
-import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { StudyPlanGenerator } from '../study-plan/study-plan-generator';
 
 @Component({
   selector: 'app-certification-detail-page',
-  imports: [RouterLink, StudyPlanGenerator, ConfirmDialog],
+  imports: [RouterLink, StudyPlanGenerator],
   templateUrl: './certification-detail-page.html',
   styleUrl: './certification-detail-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -16,27 +15,34 @@ export class CertificationDetailPage {
   readonly id = input.required<string>();
   readonly from = input<string>();
 
-  protected readonly backUrl = computed(() => this.from() === 'created' ? '/profile' : '/');
-  protected readonly backQueryParams = computed(() => this.from() === 'created' ? { tab: 'created' } : null);
+  protected readonly backTab = computed(() => {
+    const from = this.from();
+    return from === 'created' || from === 'saved' ? from : null;
+  });
+  protected readonly backUrl = computed(() => this.backTab() ? '/profile' : '/');
+  protected readonly backQueryParams = computed(() => {
+    const tab = this.backTab();
+    return tab ? { tab } : null;
+  });
   protected readonly backLabel = computed(() =>
-    this.from() === 'created' ? 'Created Certificates' : 'All certifications',
+    this.backTab() === 'created' ? 'Created Certificates'
+      : this.backTab() === 'saved' ? 'Saved Certificates' : 'All certifications',
   );
   protected readonly store = inject(CertificationStore);
   protected readonly certification = computed(() => this.store.find(this.id()));
-  protected readonly deleting = signal(false);
-  private readonly router = inject(Router);
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal('');
 
-  /** Called after the user confirms in the dialog. Deleting is for signed-in users only. */
-  protected async delete(id: string): Promise<void> {
-    if (!this.store.signedIn() || this.deleting()) return;
-    this.deleting.set(true);
+  protected async toggleSaved(id: string): Promise<void> {
+    if (!this.store.signedIn() || this.saving()) return;
+    this.saving.set(true);
+    this.saveError.set('');
     try {
-      await this.store.remove(id);
-      await this.router.navigateByUrl('/');
-    } catch {
-      // The store sets accountError, which this page shows in place of the details.
+      await this.store.setSaved(id, !this.store.isSaved(id));
+    } catch (error) {
+      this.saveError.set(error instanceof Error ? error.message : 'Could not update the saved certification. Try again.');
     } finally {
-      this.deleting.set(false);
+      this.saving.set(false);
     }
   }
 }

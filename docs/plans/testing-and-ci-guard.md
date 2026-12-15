@@ -39,7 +39,8 @@ Agents: start here at the beginning of a session on this topic. Continue from th
 
 ## Progress log
 
-- **2026-12-14**: Added a client routing regression test for returning from certification details to the Created Certificates profile tab.
+- **2026-12-15**: Added bookmark migration/persistence and account-isolated save/unsave API tests, plus client bookmark toggle, failure handling and Saved Certificates tab tests. Details-page deletion was replaced by bookmarking; confirmed deletion remains on Created Certificates cards.
+- **2026-12-14**: Added client routing regression tests for returning from certification details to the originating Created Certificates or Saved Certificates profile tab.
 - **2026-12-09**: Added client catalog search tests; the pre-push hook remains server-only.
 - **2026-11-24**: Plan agreed (A1–A7). Implemented every task above except the owner's check that the workflow runs on GitHub.
 - **2026-11-24**: Committed on branch `chore/server-tests-and-pr-check` (3 commits) and pushed. The PR into `develop` is opened from the GitHub web UI (no `gh` CLI on the dev machine).

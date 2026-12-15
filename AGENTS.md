@@ -8,9 +8,10 @@ Internal web app (rough draft) listing the certification exams available to empl
 
 - **Catalog (`/`)**: starts empty and can be searched by title or short description. Guests save to browser `localStorage`; signed-in users save to SQLite, scoped to their account. The two catalogs are never merged. Email/password accounts and sessions live in SQLite.
 - **Add form**: the details fields stay locked until **Check certification validity** (Gen AI) returns `valid`; the AI then drafts editable descriptions. **Manual override:** when the check is inconclusive (every provider failed, `uncertain`, or `not_found` without web search), the user can confirm in a modal and fill the fields in themselves. The entry is saved with `unverified: true` and shows an "Unverified" badge on the card and details page. `retired`, and `not_found` backed by web search, stay blocked.
-- **Delete**: signed-in users only, from the details page or the Created Certificates profile cards (never from catalog cards), always through a confirmation modal.
+- **Delete**: signed-in users only, from the Created Certificates profile cards (never from catalog cards or details), always through a confirmation modal.
+- **Saved Certificates**: the details page has a bookmark toggle for signed-in users. Saving/unsaving changes only the account's bookmark, never deletes the certification. Saved entries appear in the Profile's Saved Certificates tab. The optional `Certification.saved` flag is mirrored on client/server and stored in the account-scoped SQLite `certifications.saved` column (migrated with default `0` for older databases). `PUT /api/certifications/:id/saved` accepts `{ saved: boolean }`; unknown or other-account IDs return 404. Bookmarking a local draft explicitly persists it to the signed-in account.
 - **Details (`/certifications/:id`)**: title, full description, intended audience, and a **Gen AI study plan** (hard requirement): **Copilot SDK first, Gemini SDK fallback**.
-  Links from Created Certificates carry `?from=created`; the details Back link returns to `/profile?tab=created`. Profile tabs are selected through the `tab` query parameter; other detail visits return to the catalog.
+  Links from Created/Saved Certificates carry `?from=created` or `?from=saved`; the details Back link returns to `/profile?tab=created` or `/profile?tab=saved` respectively. Profile tabs are selected through the `tab` query parameter; other detail visits return to the catalog.
 
 ## 2. Layout
 

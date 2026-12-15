@@ -1,7 +1,114 @@
-.saved-card {
-  margin-bottom: var(--cs-space-3);
+.saved-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--cs-space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  > li {
+    display: flex;
+    min-width: 0;
+  }
 }
 
-.saved-card h3 {
-  margin-top: var(--cs-space-3);
+.saved-empty {
+  grid-column: 1 / -1;
+}
+
+.saved-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--cs-space-3);
+  width: 100%;
+  padding: var(--cs-space-5);
+  background: var(--cs-color-surface);
+  border: 1px solid var(--cs-color-border);
+  border-top: 3px solid var(--cs-color-primary);
+  border-radius: var(--cs-radius-lg);
+  box-shadow: var(--cs-shadow-1);
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+
+  &:hover,
+  &:focus-within {
+    transform: translateY(-2px);
+    box-shadow: var(--cs-shadow-3);
+    border-color: var(--cs-color-primary);
+  }
+}
+
+.saved-card__meta,
+.saved-card__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cs-space-2);
+}
+
+.saved-card__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--cs-space-1);
+}
+
+.saved-card__vendor {
+  font-size: var(--cs-text-xs);
+  color: var(--cs-color-text-muted);
+  text-align: right;
+}
+
+.saved-card__title {
+  margin: 0;
+  font-size: var(--cs-text-lg);
+}
+
+.saved-card__link {
+  color: var(--cs-color-text);
+  text-decoration: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+
+  &:focus-visible {
+    outline: none;
+  }
+
+  &:focus-visible::after {
+    outline: 2px solid var(--cs-color-focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.saved-card__desc {
+  flex: 1;
+  margin: 0;
+  color: var(--cs-color-text-muted);
+  font-size: var(--cs-text-sm);
+}
+
+.saved-card__footer {
+  min-height: 2rem;
+}
+
+.saved-card__cta {
+  font-size: var(--cs-text-sm);
+  font-weight: 600;
+  color: var(--cs-color-primary);
+}
+
+@media (max-width: 48rem) {
+  .saved-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 32rem) {
+  .saved-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

@@ -13,8 +13,13 @@ export const CertificationSchema = z.object({
   createdAt: z.iso.datetime(),
   /** True when the user added it manually because the AI validity check failed or was inconclusive. */
   unverified: z.boolean().optional(),
+  saved: z.boolean().optional(),
 });
 export type Certification = z.infer<typeof CertificationSchema>;
+
+export const CertificationSavedRequestSchema = z.object({
+  saved: z.boolean(),
+});
 
 /** Payload the Angular client sends with each study-plan request. */
 export const StudyPlanRequestSchema = z.object({

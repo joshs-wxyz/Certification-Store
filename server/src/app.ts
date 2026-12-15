@@ -5,6 +5,7 @@ import type { config as appConfig } from './config.js';
 import { AuthService, EmailAlreadyRegisteredError, InvalidCredentialsError, LoginSchema, RegisterSchema } from './auth.service.js';
 import {
   CertificationSchema,
+  CertificationSavedRequestSchema,
   CertificationValidationRequestSchema,
   StudyPlanRequestSchema,
   type ProviderName,
@@ -189,6 +190,27 @@ export function createApp({
   app.post('/api/certifications/validate', validateCertification());
   // Gemini SDK first, Copilot fallback. Used by the add-certification form.
   app.post('/api/certifications/validate/gemini', validateCertification('gemini'));
+
+  app.put('/api/certifications/:id/saved', (req, res) => {
+    const user = auth.currentUser(readSessionToken(req.headers.cookie));
+    if (!user) {
+      res.status(401).json({ error: 'Sign in to save or unsave certifications.' });
+      return;
+    }
+
+    const id = z.string().min(1).max(100).safeParse(req.params.id);
+    const parsed = CertificationSavedRequestSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'Invalid certification id or saved status.' });
+      return;
+    }
+
+    if (!certifications.setSavedForUser(user.id, id.data, parsed.data.saved)) {
+      res.status(404).json({ error: 'Certification not found in your account catalog.' });
+      return;
+    }
+    res.status(204).end();
+  });
 
   app.delete('/api/certifications/:id', (req, res) => {
     const user = auth.currentUser(readSessionToken(req.headers.cookie));

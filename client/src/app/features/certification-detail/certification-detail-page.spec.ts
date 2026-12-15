@@ -1,6 +1,6 @@
 import { signal } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router, provideRouter, withComponentInputBinding } from '@angular/router';
+import { provideRouter, withComponentInputBinding } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { Certification } from '../../core/models/certification';
 import { AuthApi } from '../../core/services/auth.api';
@@ -19,14 +19,18 @@ const certification: Certification = {
   createdAt: '2026-12-07T00:00:00.000Z',
 };
 
-describe('CertificationDetailPage delete', () => {
+describe('CertificationDetailPage bookmarks', () => {
   let fixture: ComponentFixture<CertificationDetailPage>;
   let el: HTMLElement;
-  let removed: string[];
+  const setSaved = vi.fn<(id: string, saved: boolean) => Promise<void>>();
   let signedIn: ReturnType<typeof signal<boolean>>;
 
   async function render(isSignedIn: boolean) {
-    removed = [];
+    const currentCertification = signal<Certification>({ ...certification });
+    setSaved.mockReset();
+    setSaved.mockImplementation(async (_id, saved) => {
+      currentCertification.update((current) => ({ ...current, saved }));
+    });
     signedIn = signal(isSignedIn);
     TestBed.configureTestingModule({
       imports: [CertificationDetailPage],
@@ -38,8 +42,9 @@ describe('CertificationDetailPage delete', () => {
             loading: signal(false),
             accountError: signal(''),
             signedIn,
-            find: (id: string) => (id === certification.id ? certification : undefined),
-            remove: async (id: string) => void removed.push(id),
+            find: (id: string) => (id === certification.id ? currentCertification() : undefined),
+            isSaved: () => currentCertification().saved === true,
+            setSaved,
           },
         },
       ],
@@ -50,19 +55,17 @@ describe('CertificationDetailPage delete', () => {
     await fixture.whenStable();
   }
 
-  const deleteButton = () => el.querySelector<HTMLButtonElement>('.detail-header__delete');
-  const confirmButton = () =>
-    [...el.querySelectorAll<HTMLButtonElement>('dialog button')].find((b) => b.textContent?.trim() === 'Delete certification')!;
+  const saveButton = () => el.querySelector<HTMLButtonElement>('.detail-header__save');
 
-  it('hides delete for guests', async () => {
+  it('hides the bookmark control for guests', async () => {
     await render(false);
     expect(el.textContent).toContain('Azure Fundamentals');
-    expect(deleteButton()).toBeNull();
+    expect(saveButton()).toBeNull();
     expect(el.querySelector('.breadcrumb a')?.getAttribute('href')).toBe('/');
   });
 
-  describe('Created Certificates return navigation', () => {
-    it('returns from details to the profile with the Created Certificates tab selected', async () => {
+  describe('Profile return navigation', () => {
+    it.each(['created', 'saved'])('returns from details to the profile with the %s tab selected', async (tab) => {
       TestBed.configureTestingModule({
         providers: [
           provideRouter([
@@ -80,38 +83,61 @@ describe('CertificationDetailPage delete', () => {
               accountError: signal(''),
               signedIn: signal(true),
               certifications: signal([certification]),
+              savedCertifications: signal([{ ...certification, saved: true }]),
               isUnsaved: () => false,
+              isSaved: () => false,
               find: (id: string) => id === certification.id ? certification : undefined,
             },
           },
         ],
       });
-      const harness = await RouterTestingHarness.create('/profile?tab=created');
-      const cardLink = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.created-card__link')!;
-      expect(cardLink.getAttribute('href')).toBe('/certifications/azure-fundamentals-1?from=created');
+      const harness = await RouterTestingHarness.create(`/profile?tab=${tab}`);
+      const cardLink = harness.routeNativeElement!.querySelector<HTMLAnchorElement>(`.${tab}-card__link`)!;
+      expect(cardLink.getAttribute('href')).toBe(`/certifications/azure-fundamentals-1?from=${tab}`);
 
       await harness.navigateByUrl(cardLink.getAttribute('href')!, CertificationDetailPage);
       const backLink = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.breadcrumb a')!;
-      expect(backLink.textContent).toContain('Created Certificates');
-      expect(backLink.getAttribute('href')).toBe('/profile?tab=created');
+      expect(backLink.textContent).toContain(tab === 'created' ? 'Created Certificates' : 'Saved Certificates');
+      expect(backLink.getAttribute('href')).toBe(`/profile?tab=${tab}`);
 
       await harness.navigateByUrl(backLink.getAttribute('href')!, Profile);
-      expect(harness.routeNativeElement!.querySelector('app-created-certificates')).not.toBeNull();
-      expect(harness.routeNativeElement!.querySelector('app-saved-certificates')).toBeNull();
+      expect(harness.routeNativeElement!.querySelector(`app-${tab}-certificates`)).not.toBeNull();
+      expect(harness.routeNativeElement!.querySelector(
+        tab === 'created' ? 'app-saved-certificates' : 'app-created-certificates',
+      )).toBeNull();
     });
   });
 
-  it('deletes after confirmation and returns to the catalog', async () => {
+  it('toggles saved status and the bookmark icon without showing a delete dialog', async () => {
     await render(true);
-    const navigate = vi.spyOn(TestBed.inject(Router), 'navigateByUrl').mockResolvedValue(true);
-
-    deleteButton()!.click();
+    expect(saveButton()?.getAttribute('aria-pressed')).toBe('false');
+    expect(saveButton()?.querySelector('svg')?.getAttribute('fill')).toBe('none');
+    saveButton()!.click();
     await fixture.whenStable();
-    expect(removed).toEqual([]);
+    expect(setSaved).toHaveBeenLastCalledWith(certification.id, true);
+    expect(saveButton()?.getAttribute('aria-pressed')).toBe('true');
+    expect(saveButton()?.querySelector('svg')?.getAttribute('fill')).toBe('currentColor');
 
-    confirmButton().click();
+    saveButton()!.click();
     await fixture.whenStable();
-    expect(removed).toEqual(['azure-fundamentals-1']);
-    expect(navigate).toHaveBeenCalledWith('/');
+    expect(setSaved).toHaveBeenLastCalledWith(certification.id, false);
+    expect(saveButton()?.getAttribute('aria-pressed')).toBe('false');
+    expect(el.querySelector('dialog')).toBeNull();
+    expect(el.textContent).toContain(certification.title);
+  });
+
+  it('keeps the previous saved state and allows retry when saving fails', async () => {
+    await render(true);
+    setSaved.mockRejectedValueOnce(new Error('Could not update the bookmark.'));
+    saveButton()!.click();
+    await fixture.whenStable();
+    expect(el.querySelector('[role="alert"]')?.textContent).toContain('Could not update the bookmark.');
+    expect(saveButton()?.getAttribute('aria-pressed')).toBe('false');
+    expect(saveButton()?.disabled).toBe(false);
+
+    saveButton()!.click();
+    await fixture.whenStable();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+    expect(saveButton()?.getAttribute('aria-pressed')).toBe('true');
   });
 });

@@ -35,6 +35,7 @@ export class SqliteStore implements AuthStore, CertificationStore {
         intended_for TEXT NOT NULL,
         created_at TEXT NOT NULL,
         unverified INTEGER NOT NULL DEFAULT 0,
+        saved INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (user_id, id)
       );
       CREATE INDEX IF NOT EXISTS certifications_by_user ON certifications(user_id, created_at DESC);
@@ -48,6 +49,9 @@ export class SqliteStore implements AuthStore, CertificationStore {
     const columns = this.database.prepare('PRAGMA table_info(certifications)').all() as Array<{ name: string }>;
     if (!columns.some((column) => column.name === 'unverified')) {
       this.database.exec('ALTER TABLE certifications ADD COLUMN unverified INTEGER NOT NULL DEFAULT 0');
+    }
+    if (!columns.some((column) => column.name === 'saved')) {
+      this.database.exec('ALTER TABLE certifications ADD COLUMN saved INTEGER NOT NULL DEFAULT 0');
     }
   }
 
@@ -94,18 +98,21 @@ export class SqliteStore implements AuthStore, CertificationStore {
     const rows = this.database
       .prepare(
         `SELECT id, title, vendor, level, short_description AS shortDescription,
-                description, intended_for AS intendedFor, created_at AS createdAt, unverified
+                description, intended_for AS intendedFor, created_at AS createdAt, unverified, saved
          FROM certifications WHERE user_id = ? ORDER BY created_at DESC, id`,
       )
       .all(userId) as Array<
-      Omit<Certification, 'intendedFor' | 'unverified'> & { intendedFor: string; unverified: number }
+      Omit<Certification, 'intendedFor' | 'unverified' | 'saved'> & {
+        intendedFor: string; unverified: number; saved: number;
+      }
     >;
 
-    return rows.map(({ unverified, ...row }) => ({
+    return rows.map(({ unverified, saved, ...row }) => ({
       ...row,
       intendedFor: parseIntendedFor(row.intendedFor),
       // Only manual entries carry the flag, so AI-checked entries keep their original shape.
       ...(unverified ? { unverified: true } : {}),
+      ...(saved ? { saved: true } : {}),
     }));
   }
 
@@ -113,8 +120,8 @@ export class SqliteStore implements AuthStore, CertificationStore {
     this.database
       .prepare(
         `INSERT INTO certifications
-         (user_id, id, title, vendor, level, short_description, description, intended_for, created_at, unverified)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (user_id, id, title, vendor, level, short_description, description, intended_for, created_at, unverified, saved)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -127,11 +134,19 @@ export class SqliteStore implements AuthStore, CertificationStore {
         JSON.stringify(certification.intendedFor),
         certification.createdAt,
         certification.unverified ? 1 : 0,
+        certification.saved ? 1 : 0,
       );
   }
 
   removeForUser(userId: number, id: string): void {
     this.database.prepare('DELETE FROM certifications WHERE user_id = ? AND id = ?').run(userId, id);
+  }
+
+  setSavedForUser(userId: number, id: string, saved: boolean): boolean {
+    const result = this.database
+      .prepare('UPDATE certifications SET saved = ? WHERE user_id = ? AND id = ?')
+      .run(saved ? 1 : 0, userId, id);
+    return result.changes > 0;
   }
 
   close(): void {

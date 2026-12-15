@@ -13,7 +13,7 @@ describe('SqliteStore migration', () => {
     dir = undefined;
   });
 
-  it('adds the unverified column to a database created before it existed', () => {
+  it('migrates older catalogs and persists bookmark changes across database reopens', () => {
     dir = mkdtempSync(join(tmpdir(), 'cs-store-'));
     const path = join(dir, 'old.db');
 
@@ -44,8 +44,19 @@ describe('SqliteStore migration', () => {
           createdAt: '2026-01-01T00:00:00.000Z',
         },
       ]);
+      expect(store.setSavedForUser(1, 'old-1', true)).toBe(true);
+      expect(store.setSavedForUser(2, 'old-1', false)).toBe(false);
     } finally {
       store.close();
+    }
+
+    const reopened = new SqliteStore(path);
+    try {
+      expect(reopened.listForUser(1)[0].saved).toBe(true);
+      expect(reopened.setSavedForUser(1, 'old-1', false)).toBe(true);
+      expect(reopened.listForUser(1)[0].saved).toBeUndefined();
+    } finally {
+      reopened.close();
     }
   });
 });

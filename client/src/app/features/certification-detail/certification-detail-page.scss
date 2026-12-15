@@ -18,8 +18,7 @@
     margin-bottom: var(--cs-space-3);
   }
 
-  /* Push the delete action to the far end of the chip row. */
-  &__delete { margin-left: auto; }
+  &__save { margin-left: auto; }
 
   &__lead {
     max-width: 48rem;

@@ -1,15 +1,42 @@
 <h2>Saved Certificates</h2>
 
-@for (cert of certifications(); track cert.id) {
-  <article class="panel saved-card">
-    <span class="chip">{{ cert.level }}</span>
-    <h3>
-      <a [routerLink]="['/certifications', cert.id]">{{ cert.title }}</a>
-    </h3>
-    <p class="muted">{{ cert.shortDescription }}</p>
-  </article>
-} @empty {
-  <div class="panel">
-    <p class="muted">Saved certificates will appear here.</p>
+@if (store.accountError()) {
+  <div class="alert alert--error" role="alert">
+    <span>{{ store.accountError() }}</span>
+    <button class="btn btn--ghost btn--sm" type="button" (click)="store.reloadAccountCatalog()">Retry</button>
   </div>
+} @else if (store.loading()) {
+  <p class="muted" role="status">Loading saved certificates…</p>
+} @else {
+  <ul class="saved-grid" role="list">
+    @for (cert of certifications(); track cert.id) {
+      <li>
+        <article class="saved-card">
+          <div class="saved-card__meta">
+            <span class="saved-card__chips">
+              <span class="chip">{{ cert.level }}</span>
+              @if (cert.unverified) {
+                <span class="chip chip--warning" title="Added manually; not verified by AI">Unverified</span>
+              }
+            </span>
+            <span class="saved-card__vendor">{{ cert.vendor }}</span>
+          </div>
+
+          <h3 class="saved-card__title">
+            <a class="saved-card__link" [routerLink]="['/certifications', cert.id]"
+              [queryParams]="{ from: 'saved' }">{{ cert.title }}</a>
+          </h3>
+          <p class="saved-card__desc">{{ cert.shortDescription }}</p>
+
+          <div class="saved-card__footer">
+            <span class="saved-card__cta" aria-hidden="true">View details →</span>
+          </div>
+        </article>
+      </li>
+    } @empty {
+      <li class="panel saved-empty">
+        <p class="muted">Use the bookmark on a certification's details page to save it here.</p>
+      </li>
+    }
+  </ul>
 }

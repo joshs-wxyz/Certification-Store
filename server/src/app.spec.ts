@@ -438,6 +438,63 @@ describe('account certification catalogs', () => {
     expect(response.status).toBe(400);
     expect((await response.json()).error).toBe('Invalid certification.');
   });
+
+  it('saves and unsaves certifications without removing them from the account catalog', async () => {
+    const url = await start({ providers: [] });
+    const registration = await postJson(`${url}/api/auth/register`, {
+      name: 'Jordan', email: 'jordan@example.com', password: 'a-secure-password',
+    });
+    const cookie = registration.headers.get('set-cookie')!;
+    const headers = { 'content-type': 'application/json', cookie };
+    expect((await fetch(`${url}/api/certifications`, {
+      method: 'POST', headers, body: JSON.stringify(firstCertification),
+    })).status).toBe(201);
+
+    const endpoint = `${url}/api/certifications/${firstCertification.id}/saved`;
+    for (const saved of [true, true, false]) {
+      const response = await fetch(endpoint, { method: 'PUT', headers, body: JSON.stringify({ saved }) });
+      expect(response.status).toBe(204);
+      const catalog = await fetch(`${url}/api/certifications`, { headers: { cookie } });
+      expect((await catalog.json()).certifications).toEqual([
+        { ...firstCertification, ...(saved ? { saved: true } : {}) },
+      ]);
+    }
+  });
+
+  it('validates bookmark changes and prevents anonymous or cross-account changes', async () => {
+    const url = await start({ providers: [] });
+    const register = (email: string) => postJson(`${url}/api/auth/register`, {
+      name: 'Test', email, password: 'a-secure-password',
+    });
+    const first = await register('first@example.com');
+    const second = await register('second@example.com');
+    const firstCookie = first.headers.get('set-cookie')!;
+    const secondCookie = second.headers.get('set-cookie')!;
+    for (const cookie of [firstCookie, secondCookie]) {
+      expect((await fetch(`${url}/api/certifications`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify(firstCertification),
+      })).status).toBe(201);
+    }
+    const endpoint = `${url}/api/certifications/${firstCertification.id}/saved`;
+    const update = (target: string, body: unknown, cookie?: string) => fetch(target, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+    expect((await update(endpoint, { saved: true })).status).toBe(401);
+    expect((await update(endpoint, { saved: 'true' }, firstCookie)).status).toBe(400);
+    expect((await update(endpoint, {}, firstCookie)).status).toBe(400);
+    expect((await update(`${url}/api/certifications/missing/saved`, { saved: true }, firstCookie)).status).toBe(404);
+    expect((await update(endpoint, { saved: true }, firstCookie)).status).toBe(204);
+
+    const secondCatalog = await fetch(`${url}/api/certifications`, { headers: { cookie: secondCookie } });
+    expect((await secondCatalog.json()).certifications).toEqual([firstCertification]);
+    expect((await update(endpoint, { saved: false }, secondCookie)).status).toBe(204);
+    const firstCatalog = await fetch(`${url}/api/certifications`, { headers: { cookie: firstCookie } });
+    expect((await firstCatalog.json()).certifications).toEqual([{ ...firstCertification, saved: true }]);
+  });
 });
 
 describe('POST /api/certifications/validate', () => {
