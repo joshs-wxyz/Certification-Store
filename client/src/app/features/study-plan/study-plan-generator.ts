@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators, type ValidatorFn } from '@angular/forms';
 import { Subscription } from 'rxjs';
@@ -8,6 +8,8 @@ import { AiServiceError } from '../../core/models/ai-error';
 import { StudyPlanApi } from '../../core/services/study-plan.api';
 import { AiErrorAlert } from '../../shared/ai-error-alert';
 import { StudyPlanView } from './study-plan-view';
+import { AuthApi } from '../../core/services/auth.api';
+import { GuestStudyPlanStore } from '../../core/services/guest-study-plan.store';
 
 const learningUrlValidator: ValidatorFn = ({ value }) => {
   const text = value.trim();
@@ -28,9 +30,12 @@ export class StudyPlanGenerator {
   readonly certification = input.required<Certification>();
 
   private readonly api = inject(StudyPlanApi);
+  private readonly auth = inject(AuthApi);
+  private readonly guestStudyPlanStore = inject(GuestStudyPlanStore);
   private readonly destroyRef = inject(DestroyRef);
   private readonly fb = inject(NonNullableFormBuilder);
   private inFlight?: Subscription;
+  private savedPlanRequest?: Subscription;
 
   protected readonly loading = signal(false);
   protected readonly error = signal<AiServiceError | null>(null);
@@ -44,6 +49,44 @@ export class StudyPlanGenerator {
     learningUrl: ['', [Validators.maxLength(2048), learningUrlValidator]],
   });
 
+    constructor() {
+    effect(
+      () => {
+        const certificationId = this.certification().id;
+        const user = this.auth.currentUser();
+
+        this.savedPlanRequest?.unsubscribe();
+
+        if (!user) {
+          this.result.set(
+            this.guestStudyPlanStore.load(certificationId),
+          );
+          this.error.set(null);
+          return;
+        }
+
+        this.savedPlanRequest = this.api
+          .load(certificationId)
+          .pipe(takeUntilDestroyed(this.destroyRef))
+          .subscribe({
+            next: (response) => {
+              this.result.set(response);
+              this.error.set(null);
+            },
+            error: (error: unknown) => {
+              this.error.set(
+                AiServiceError.from(
+                  error,
+                  'The saved study plan could not be loaded.',
+                ),
+              );
+            },
+          });
+      },
+      { allowSignalWrites: true },
+    );
+  }
+
   protected generate(): void {
     if (this.form.invalid) {
       this.form.markAllAsTouched();
@@ -51,6 +94,7 @@ export class StudyPlanGenerator {
     }
 
     this.inFlight?.unsubscribe();
+    this.savedPlanRequest?.unsubscribe();
     this.loading.set(true);
     this.error.set(null);
 
@@ -66,8 +110,25 @@ export class StudyPlanGenerator {
       .pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (res) => {
-          this.result.set(res);
-          this.loading.set(false);
+          try {
+            if (!this.auth.currentUser()) {
+              this.guestStudyPlanStore.save(
+                this.certification().id,
+                res,
+              );
+            }
+
+            this.result.set(res);
+            this.loading.set(false);
+          } catch (error: unknown) {
+            this.error.set(
+              AiServiceError.from(
+                error,
+                'The study plan was generated but could not be saved locally.',
+              ),
+            );
+            this.loading.set(false);
+          }
         },
         error: (err: unknown) => {
           this.error.set(AiServiceError.from(err, 'The study plan could not be generated. Try again.'));

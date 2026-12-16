@@ -5,8 +5,9 @@ import {
   type CatalogDeleteResult,
   type CatalogStore,
   type TrackerStore,
+  type StudyPlanStore,
 } from './certification.service.js';
-import type { Certification, Tracker, TrackerStatus } from './schema.js';
+import type { Certification, StudyPlanResponse, Tracker, TrackerStatus } from './schema.js';
 
 /** SQLITE_CONSTRAINT_UNIQUE extended result code. */
 const SQLITE_CONSTRAINT_UNIQUE = 2067;
@@ -19,7 +20,7 @@ type CatalogRow = Omit<Certification, 'intendedFor' | 'unverified' | 'trackerCou
 const CATALOG_COLUMNS = `id, title, vendor, level, short_description AS shortDescription,
   description, intended_for AS intendedFor, created_at AS createdAt, unverified`;
 
-export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
+export class SqliteStore implements AuthStore, CatalogStore, TrackerStore, StudyPlanStore {
   private readonly database: DatabaseSync;
 
   constructor(path: string) {
@@ -72,6 +73,27 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
         PRIMARY KEY (user_id, certification_id)
       );
       CREATE INDEX IF NOT EXISTS trackers_by_certification ON certification_trackers(certification_id);
+      CREATE TABLE IF NOT EXISTS study_plans (
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        certification_id TEXT NOT NULL REFERENCES catalog_certifications(id) ON DELETE CASCADE,
+        response TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, certification_id)
+      );
+      CREATE INDEX IF NOT EXISTS study_plans_by_certification ON study_plans(certification_id);
+
+      -- This table stores guest study plans without user association.
+      CREATE TABLE IF NOT EXISTS study_plans (
+        user_id INTEGER NOT NULL,
+        certification_id TEXT NOT NULL,
+        response TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, certification_id)
+      );
+      CREATE INDEX IF NOT EXISTS study_plans_by_user
+        ON study_plans(user_id, updated_at DESC);
     `);
     const userColumns = this.database.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
     if (!userColumns.some(({ name }) => name === 'username')) {
@@ -243,6 +265,44 @@ export class SqliteStore implements AuthStore, CatalogStore, TrackerStore {
       .prepare('DELETE FROM certification_trackers WHERE user_id = ? AND certification_id = ?')
       .run(userId, certificationId);
     return Number(result.changes) > 0;
+  }
+
+  /** Saves or replaces the latest study plan for a user and certification. */
+  saveStudyPlan(userId: number, certificationId: string, response: StudyPlanResponse): void {
+    const now = new Date().toISOString();
+
+    this.database
+      .prepare(
+        `INSERT INTO study_plans
+         (user_id, certification_id, response, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, certification_id)
+         DO UPDATE SET
+           response = excluded.response,
+           updated_at = excluded.updated_at`,
+      )
+      .run(
+        userId,
+        certificationId,
+        JSON.stringify(response),
+        now,
+        now,
+      );
+  }
+
+  /** Loads the latest saved study plan owned by a user. */
+  findStudyPlan(userId: number, certificationId: string): StudyPlanResponse | undefined {
+    const row = this.database
+      .prepare(
+        `SELECT response
+         FROM study_plans
+         WHERE user_id = ? AND certification_id = ?`,
+      )
+      .get(userId, certificationId) as { response: string } | undefined;
+
+    if (!row) return undefined;
+
+    return JSON.parse(row.response) as StudyPlanResponse;
   }
 
   close(): void {
