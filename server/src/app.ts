@@ -23,6 +23,7 @@ import {
   DuplicateCertificationError,
   type CatalogStore,
   type TrackerStore,
+  type StudyPlanStore,
 } from './certification.service.js';
 
 /** The config fields the app needs. Type-only import, so tests never load `.env`. */
@@ -30,6 +31,7 @@ export type AppConfig = Pick<typeof appConfig, 'isDev' | 'copilot' | 'gemini' | 
 
 export interface AppOptions {
   studyPlans: Pick<StudyPlanService, 'generate'>;
+  studyPlanStore: StudyPlanStore;
   /** AI validity check that gates adding a certification. Usually the same StudyPlanService instance. */
   certificationChecks: Pick<StudyPlanService, 'validateCertification'>;
   auth: AuthService;
@@ -75,6 +77,7 @@ function clientErrorStatus(err: unknown): number | undefined {
 /** Builds the Express app without starting it, so tests can run it with stub providers. */
 export function createApp({
   studyPlans,
+  studyPlanStore,
   certificationChecks,
   auth,
   catalog,
@@ -314,20 +317,63 @@ export function createApp({
   // Gemini SDK first, Copilot fallback. Not used by the client right now.
   app.post('/api/certifications/validate/gemini', validateCertification('gemini'));
 
+  app.get('/api/study-plans/:certificationId', (req, res) => {
+    const user = auth.currentUser(readSessionToken(req.headers.cookie));
+
+    if (!user) {
+      res.status(401).json({ error: 'Sign in to load saved study plans.' });
+      return;
+    }
+
+    const parsedId = CertificationIdSchema.safeParse(req.params.certificationId);
+
+    if (!parsedId.success) {
+      res.status(400).json({ error: 'Invalid certification id.' });
+      return;
+    }
+
+    const response = studyPlanStore.findStudyPlan(user.id, parsedId.data);
+
+    if (!response) {
+      res.status(404).json({ error: 'No saved study plan found.' });
+      return;
+    }
+
+    res.json(response);
+  });
+
   app.post('/api/study-plan', async (req, res) => {
     const parsed = StudyPlanRequestSchema.safeParse(req.body);
+
     if (!parsed.success) {
-      res.status(400).json({ error: 'Invalid request', issues: parsed.error.issues });
+      res.status(400).json({
+        error: 'Invalid request',
+        issues: parsed.error.issues,
+      });
       return;
     }
 
     try {
-      res.json(await studyPlans.generate(parsed.data));
+      const response = await studyPlans.generate(parsed.data);
+      const user = auth.currentUser(readSessionToken(req.headers.cookie));
+
+      if (user) {
+        studyPlanStore.saveStudyPlan(
+          user.id,
+          parsed.data.certification.id,
+          response,
+        );
+      }
+
+      res.json(response);
     } catch (err) {
       if (err instanceof AllProvidersFailedError) {
-        res.status(502).json(err.toResponseBody('Study plan generation failed on all providers.'));
+        res.status(502).json(
+          err.toResponseBody('Study plan generation failed on all providers.'),
+        );
         return;
       }
+
       throw err;
     }
   });

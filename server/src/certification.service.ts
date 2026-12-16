@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import type { Certification, NewCertification, Tracker, TrackerStatus } from './schema.js';
+import type { Certification, NewCertification, Tracker, TrackerStatus, StudyPlanResponse } from './schema.js';
 
 /** The shared catalog every user (and guest) browses. */
 export interface CatalogStore {
@@ -30,6 +30,15 @@ export interface TrackerStore {
   setTracker(userId: number, certificationId: string, status: TrackerStatus): Tracker;
   /** Returns false when the user wasn't tracking it. */
   removeTracker(userId: number, certificationId: string): boolean;
+}
+
+/** Persists the latest generated plan for a signed-in user and certification. */
+export interface StudyPlanStore {
+  /** Saves or replaces the latest plan for a user and certification. */
+  saveStudyPlan(userId: number, certificationId: string, response: StudyPlanResponse): void;
+
+  /** Returns the user's latest saved plan for a certification, if one exists. */
+  findStudyPlan(userId: number, certificationId: string): StudyPlanResponse | undefined;
 }
 
 export class DuplicateCertificationError extends Error {

@@ -1,6 +1,6 @@
 import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
-import { Observable, catchError, throwError } from 'rxjs';
+import { Observable, catchError, of, throwError } from 'rxjs';
 import { Certification } from '../models/certification';
 import { StudyPlanPreferences, StudyPlanResponse } from '../models/study-plan';
 import { toAiServiceError } from './ai-error';
@@ -33,5 +33,29 @@ export class StudyPlanApi {
         ),
       ),
     );
+  }
+
+  /**
+   * Loads the logged-in user's latest saved plan for a certification.
+   * A 404 means no server-side plan exists yet.
+   */
+  load(certificationId: string): Observable<StudyPlanResponse | null> {
+    return this.http
+      .get<StudyPlanResponse>(
+        `/api/study-plans/${encodeURIComponent(certificationId)}`,
+      )
+      .pipe(
+        catchError((err: HttpErrorResponse) => {
+          if (err.status === 404) {
+            return of(null);
+          }
+
+          return throwError(() =>
+            toAiServiceError(err, {
+              badRequest: 'The saved study plan could not be loaded.',
+            }),
+          );
+        }),
+      );
   }
 }

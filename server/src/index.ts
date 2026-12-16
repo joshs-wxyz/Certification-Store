@@ -39,7 +39,7 @@ const auth = new AuthService(database);
 if (config.superAdmin.password) {
   await auth.ensureSuperAdmin(config.superAdmin.username, config.superAdmin.password);
 }
-const app = createApp({ studyPlans, certificationChecks: studyPlans, auth, catalog: database, trackers: database, config });
+const app = createApp({ studyPlans, studyPlanStore: database, certificationChecks: studyPlans, auth, catalog: database, trackers: database, config });
 
 const server = app.listen(config.port, () => {
   console.log(`[server] Certification-Store API listening on http://localhost:${config.port}`);

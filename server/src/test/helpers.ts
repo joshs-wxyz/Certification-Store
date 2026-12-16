@@ -111,6 +111,7 @@ export async function startApp(options: {
   }
   const app = createApp({
     studyPlans: options.studyPlans ?? service,
+    studyPlanStore: database,
     certificationChecks: options.certificationChecks ?? service,
     auth,
     catalog: database,
