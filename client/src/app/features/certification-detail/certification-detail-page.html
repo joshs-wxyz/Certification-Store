@@ -111,7 +111,7 @@
   </div>
 
   @if (!cert.unverified) {
-    <section class="panel" aria-labelledby="registration-heading">
+    <section class="panel registration" aria-labelledby="registration-heading">
       <h2 id="registration-heading">Exam registration</h2>
       @if (registration(); as link) {
         <a [href]="link.url" target="_blank" rel="noopener noreferrer">
