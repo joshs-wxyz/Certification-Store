@@ -38,6 +38,7 @@ describe('CertificationDetailPage', () => {
     isSuperAdmin?: boolean;
     status?: TrackerStatus;
     trackerCount?: number | 'error';
+    entry?: Partial<Certification>;
   }) {
     removed = [];
     forgotten = [];
@@ -45,7 +46,7 @@ describe('CertificationDetailPage', () => {
     untracked = [];
     removeError = undefined;
     statuses = signal(new Map(options.status ? [[certification.id, options.status]] : []));
-    const cert = certification;
+    const cert = { ...certification, ...options.entry };
     const trackerCount = options.trackerCount ?? 0;
 
     TestBed.configureTestingModule({
@@ -110,6 +111,38 @@ describe('CertificationDetailPage', () => {
   };
   const dialogText = () => el.querySelector('dialog')!.textContent!.replace(/\s+/g, ' ');
   const radio = (value: TrackerStatus) => el.querySelector<HTMLInputElement>(`input[type="radio"][value="${value}"]`)!;
+
+  describe('exam registration', () => {
+    const panel = () => el.querySelector('section[aria-labelledby="registration-heading"]');
+
+    it('links guests to the official exam page from a verified certification', async () => {
+      await render({ signedIn: false });
+
+      expect(panel()?.querySelector('a')).toMatchObject({
+        href: 'https://learn.microsoft.com/en-us/credentials/certifications/azure-fundamentals/',
+        target: '_blank',
+        rel: 'noopener noreferrer',
+      });
+    });
+
+    it('uses the issuer registration page when the exam has no curated link', async () => {
+      await render({ signedIn: false, entry: { title: 'Power Platform Fundamentals' } });
+
+      expect(panel()?.querySelector('a')?.href)
+        .toBe('https://learn.microsoft.com/en-us/credentials/certifications/register-schedule-exam');
+    });
+
+    it('does not show registration for unverified exams from supported issuers', async () => {
+      await render({ signedIn: false, entry: { unverified: true } });
+      expect(panel()).toBeNull();
+    });
+
+    it('explains when a verified exam has no official link', async () => {
+      await render({ signedIn: false, entry: { vendor: 'Other issuer' } });
+      expect(panel()?.querySelector('a')).toBeNull();
+      expect(panel()?.textContent).toContain('No official registration link');
+    });
+  });
 
   describe('delete', () => {
     const deleteButton = () => el.querySelector<HTMLButtonElement>('.detail-header__delete');
