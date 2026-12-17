@@ -39,6 +39,8 @@ Agents: start here at the beginning of a session on this topic. Continue from th
 
 ## Progress log
 
+- **2026-12-17**: Added details-page tests for official exam links, issuer fallback, and entries without an eligible registration link.
+
 - **2026-12-14**: Merged `feature/global-catalog-trackers` into develop's UX on `feature/shared-catalog-trackers`. The shared catalog and tracker specs came over (shallow, per A2; the old per-user SQLite migration spec was dropped with its table). New: a server spec for `GET /api/my/created-certifications` and a store spec for `loadCreated()`. The profile return-navigation test now covers both the Saved and Created tabs.
 - **2026-12-14**: Added a client routing regression test for returning from certification details to the Created Certificates profile tab.
 - **2026-12-09**: Added client catalog search tests; the pre-push hook remains server-only.

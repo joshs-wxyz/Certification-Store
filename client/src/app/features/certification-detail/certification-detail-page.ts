@@ -6,6 +6,7 @@ import { TrackerStore } from '../../core/services/tracker.store';
 import { ConfirmDialog } from '../../shared/confirm-dialog';
 import { catalogDeleteMessage } from '../../shared/catalog-delete-message';
 import { StudyPlanGenerator } from '../study-plan/study-plan-generator';
+import { examRegistration } from './exam-registration';
 
 @Component({
   selector: 'app-certification-detail-page',
@@ -39,6 +40,10 @@ export class CertificationDetailPage {
   private readonly router = inject(Router);
 
   protected readonly certification = computed(() => this.store.find(this.id()));
+  protected readonly registration = computed(() => {
+    const certification = this.certification();
+    return certification && examRegistration(certification);
+  });
   protected readonly canDelete = computed(
     () => this.store.signedIn()
       && (this.store.isSuperAdmin() || this.store.isCreatedByCurrentUser(this.id())),
