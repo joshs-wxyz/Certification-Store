@@ -110,6 +110,19 @@
     </section>
   </div>
 
+  @if (!cert.unverified) {
+    <section class="panel" aria-labelledby="registration-heading">
+      <h2 id="registration-heading">Exam registration</h2>
+      @if (registration(); as link) {
+        <a [href]="link.url" target="_blank" rel="noopener noreferrer">
+          {{ link.label }} <span class="visually-hidden">(opens in a new tab)</span>
+        </a>
+      } @else {
+        <p class="muted">No official registration link is available for this certification.</p>
+      }
+    </section>
+  }
+
   <app-study-plan-generator [certification]="cert" />
 } @else {
   <div class="panel not-found">
